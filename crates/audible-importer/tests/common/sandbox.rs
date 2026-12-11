@@ -3,9 +3,9 @@
 //! holds no cartridge data; the freshness test keeps the committed pack
 //! equal to what this produces.
 
-use audible_importer::chr::{BANK, SHEET_HEIGHT, SHEET_WIDTH, pixels_to_bank};
 use audible_importer::pack::Manifest;
 use audible_schema::League;
+use audible_schema::chr::{BANK, SHEET_HEIGHT, SHEET_WIDTH, pixels_to_bank};
 use audible_schema::model::{
     AllStarPick, BaseFormation, Call, CutsceneUniform, DefenderRatings, Game, KickerRatings, Kit,
     MenuPlay, OffensePreference, Player, Plays, Profile, QuarterbackRatings, Role, ScriptEntry,

@@ -3,6 +3,13 @@
 //! Audible reads one cartridge: 16 x 16 KiB PRG, 16 x 8 KiB CHR, mapper 4
 //! (MMC3), battery-backed. Dumps of it carry different headers, so its
 //! identity is the SHA-1 of the headerless PRG + CHR image.
+//!
+//! The header is still checked first, on purpose: once read in its own
+//! dialect ([`crate::ines`], which tolerates dumpers' tags), it must
+//! describe that board (mapper, sizes, battery, no trainer) and the file's
+//! length must match it exactly. A header that names another board is
+//! refused with what it names, before any hashing: a mislabelled or
+//! hand-edited file is not trusted on the strength of its payload.
 
 use crate::ines::{HEADER_LEN, Header, HeaderError};
 use sha1::{Digest, Sha1};

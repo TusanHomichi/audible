@@ -35,8 +35,9 @@ the pack root, and the CHR sheets. `packs/base/` is written locally by
 `audible-import` from the user's cartridge and never committed;
 [`packs/sandbox/`](../packs/README.md) is original MIT content. Overlays
 change documents with kit patches under `patches/` and replace sheets under
-`assets/`. Draft 2020-12 schemas for every document and every patch live in
-[`schemas/`](../schemas) (`cargo run -p audible-schema --bin gen-schemas`).
+`assets/`. Draft 2020-12 schemas for every document and every patch, and for
+`mod.json` and `settings.json`, live in [`schemas/`](../schemas)
+(`cargo run -p audible-schema --bin gen-schemas`).
 
 | Document | Holds |
 | --- | --- |
@@ -47,26 +48,33 @@ change documents with kit patches under `patches/` and replace sheets under
 | `all_stars.json` | 2 conferences × 30 entries, each a team and a slot of the entry's position class |
 | `schedule.json` | 17 weeks of at most 14 games |
 | `season.json` | year, quarter length, clock rate, 17 × 5 computer boost |
-| `chr/bank_00.png` … `bank_15.png` | the 16 CHR banks as 128 × 256, 2-bit grayscale PNGs (gray level = palette index), lossless both ways; overlays replace them at `assets/chr/…`, which keeps vanilla saves over a base root |
+| `chr/bank_00.png` … `bank_15.png` | the 16 CHR banks as 128 × 256, 2-bit grayscale PNGs (gray level = palette index), lossless both ways; overlays replace them at `assets/chr/…`, which keeps vanilla saves over a base root. Every mount decodes each sheet from the pack that supplies it and refuses one that is not such a PNG |
 
-Rules the kit's type model cannot express yet run after composition in
-`audible_schema::rules`, each a candidate for a kit feature: the joint
-10,550-byte name heap (a kit budget sums one field of one top-level table;
-this one spans first and last names in a nested slot table), the name
-character sets and joint 16-character limit (`Str` has no charset), exact
-row counts (dense tables set no minimum), all-star position classes, games
-per week and one-byte script ids.
+The kit's type model holds every table to its row count (28 teams, 30
+slots, 8 × 8 menu, 2 × 30 all-stars, 17 weeks of at most 14 games, …) and
+names to their character sets (lowercase first names, uppercase last names,
+the play-name set), refusing them in the overlay's patch file. Rules it
+cannot express yet run after composition in `audible_schema::rules`, each a
+candidate for a kit feature: the joint 10,550-byte name heap (a kit budget
+cannot reach strings through slot-typed roster rows), last names starting
+with a capital and the joint 16-character name limit, play names without a
+trailing space, all-star position classes, no team playing itself or twice
+in one week, and one-byte script ids. They report the composed document and
+pointer they read; moving them onto the kit's own rule hook, which blames
+the overlay that wrote the value, is later work.
 
 ### Importer
 
 `audible-import <rom-path> <out-dir>` reads an iNES or NES 2.0 file
-(mapper 4, 16 × 16 KiB PRG, 16 × 8 KiB CHR, battery, no trainer), refuses
-anything but the US retail image (headerless SHA-1
+(mapper 4, 16 × 16 KiB PRG, 16 × 8 KiB CHR, battery, no trainer; an older
+dump's tag in header bytes 7-15 is not read as flags), refuses anything but
+the US retail image (headerless SHA-1
 `0a491b125ca1d8bcebfd19174527d9eec13820d0`, 393,216 bytes), decodes every
 table at its documented offset with bank-window and invariant checks,
 checks the retail shape (224 games, 16 per team, conference all-stars),
-writes the base pack to an absent or empty directory and mounts it through
-the kit before reporting counts. Each decoder has an encoder that writes
+writes the base pack into a temporary directory beside `<out-dir>`, mounts
+it through the kit and rules, and only then renames it to `<out-dir>`
+(which must be absent or an empty directory) before reporting counts. Each decoder has an encoder that writes
 the same layout into a blank image: tests build synthetic cartridges from
 the sandbox league, and a local test (`AUDIBLE_ROM=… cargo test -p
 audible-importer --test retail_rom -- --ignored`) proves every byte the

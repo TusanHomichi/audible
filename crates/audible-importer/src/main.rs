@@ -1,12 +1,10 @@
 //! `audible-import <rom-path> <out-dir>`: verifies the user's cartridge
-//! and writes its base pack, then mounts the written pack through the kit
-//! and Audible's rules before reporting counts.
+//! and writes its base pack beside `out-dir`, mounts it through the kit and
+//! Audible's rules, and only then moves it into place and reports counts
+//! (a failed import leaves `out-dir` as it was).
 
 use audible_importer::cartridge::RETAIL_US;
 use audible_importer::pack::{self, Manifest};
-use audible_schema::mount;
-use kit_diag::SourceMap;
-use kit_pack::loader::LoadOptions;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
@@ -18,16 +16,10 @@ fn run(rom: PathBuf, out: PathBuf) -> Result<(), String> {
     let decoded = started.elapsed();
     let files =
         pack::files(&Manifest::base(), &import.league, &import.chr).map_err(|e| e.to_string())?;
-    pack::write(&out, &files).map_err(|e| format!("{}: {e}", out.display()))?;
+    pack::write_verified(&out, &files, &import.league)
+        .map_err(|e| format!("{}: {e}", out.display()))?;
     let written = started.elapsed();
-    let mut sources = SourceMap::new();
-    let base = mount::open_dir(&out, &mut sources).map_err(|e| e.to_string())?;
-    let league = mount::check(&[&base], &LoadOptions::default(), &mut sources)
-        .map_err(|e| e.render(&sources))?;
-    if league != import.league {
-        return Err("the written pack reads back differently".into());
-    }
-    let checked = started.elapsed();
+    let league = &import.league;
     let players: usize = league.rosters.iter().map(|r| r.0.len()).sum();
     let menu: usize = league.plays.menu.iter().map(Vec::len).sum();
     let games: usize = league.schedule.iter().map(Vec::len).sum();
@@ -48,13 +40,12 @@ fn run(rom: PathBuf, out: PathBuf) -> Result<(), String> {
     println!(
         "weeks {}, games {games}, all-star entries {all_stars}, CHR sheets {}, name heap {heap} bytes",
         league.schedule.len(),
-        import.chr.len() / audible_importer::chr::BANK,
+        import.chr.len() / audible_schema::chr::BANK,
     );
     println!(
-        "decoded {:?}, written {:?}, kit load+check and rules {:?}",
+        "decoded {:?}, written, checked through the kit and rules, and moved into place {:?}",
         decoded,
         written - decoded,
-        checked - written
     );
     println!(
         "wrote {} (never share it: it is derived from your cartridge)",

@@ -2,21 +2,24 @@
 //! every Audible document.
 //!
 //! Each type mirrors one record in [`crate::model`]; the kit enforces the
-//! per-value limits (integer ranges, the rating ladder, string lengths,
-//! closed enums, read-only fields, slot-typed rows, typed references
-//! checked after every pack applies), and [`crate::rules`] the ones it
-//! cannot express.
+//! per-value limits (integer ranges, the rating ladder, string lengths and
+//! character sets, closed enums, read-only fields, slot-typed rows) and,
+//! after every pack applies, typed references and every table's row count;
+//! [`crate::rules`] holds the ones it cannot express.
 
 use crate::model::{self, BaseFormation, OffensePreference};
-use crate::position::PositionClass;
+use crate::position::{PositionClass, SLOTS};
 use crate::rating::LADDER;
+use crate::rules::{CONFERENCES, MAX_GAMES_PER_WEEK, MENU_OPTIONS, MENU_SLOTS, TEAM_COUNT, WEEKS};
 use kit_pack::content::ContentSpec;
 use kit_pack::key::KeyTy;
 use kit_pack::num::FloatPolicy;
 use kit_pack::ty::{
-    DocSpec, Encoding, FieldDef, Layout, Order, PackSpec, Rows, SlotClass, StructTy, TableSpec, Ty,
+    Charset, DocSpec, Encoding, FieldDef, Layout, Order, PackSpec, Rows, SlotClass, StructTy,
+    TableSpec, Ty,
 };
 use std::collections::BTreeMap;
+use std::ops::RangeInclusive;
 
 /// Named table of team records (the target of team references).
 pub const TEAMS_TABLE: &str = "teams";
@@ -33,6 +36,32 @@ pub const PLAY_NAME_CHARS: u32 = 15;
 pub const MAX_FACE: i64 = 0xD4;
 /// Formation ids a menu play may use.
 pub const FORMATIONS: (i64, i64) = (0x04, 0x15);
+
+/// A first name's characters: lowercase, so letter case marks where the
+/// last name starts (the cartridge stores both as one string).
+#[must_use]
+pub fn first_name_charset() -> Charset {
+    Charset::range('a'..='z').with_chars(" .")
+}
+
+/// A last name's characters (that it starts with a capital is a rule).
+#[must_use]
+pub fn last_name_charset() -> Charset {
+    Charset::range('A'..='Z').with_chars(" .")
+}
+
+/// A menu play name's characters.
+#[must_use]
+pub fn play_name_charset() -> Charset {
+    Charset::ranges(['A'..='Z', '0'..='9']).with_chars(" ;")
+}
+
+fn text(max_chars: u32, charset: Charset) -> Ty {
+    Ty::Str {
+        max_chars,
+        charset: Some(charset),
+    }
+}
 
 fn int(min: i64, max: i64) -> Ty {
     Ty::Int { min, max }
@@ -74,7 +103,15 @@ fn req(ty: Ty) -> FieldDef {
     FieldDef::req(ty)
 }
 
-fn table(name: Option<&str>, digits: u8, rows: Rows, grow: bool) -> Ty {
+/// A dense keyed-array table holding `count` rows once composed.
+fn table(
+    name: Option<&str>,
+    digits: u8,
+    rows: Rows,
+    grow: bool,
+    count: RangeInclusive<usize>,
+) -> Ty {
+    let bound = |n: usize| u32::try_from(n).expect("small counts");
     Ty::Table(Box::new(TableSpec {
         name: name.map(str::to_owned),
         key: KeyTy::int(digits),
@@ -85,13 +122,15 @@ fn table(name: Option<&str>, digits: u8, rows: Rows, grow: bool) -> Ty {
         rows,
         add: grow,
         delete: grow,
+        min_rows: bound(*count.start()),
+        max_rows: Some(bound(*count.end())),
     }))
 }
 
 /// A fixed-length positional array (patched entry by entry).
 fn fixed(len: usize, item: Ty) -> Ty {
     let digits = if len <= 10 { 1 } else { 2 };
-    table(None, digits, Rows::Uniform(item), false)
+    table(None, digits, Rows::Uniform(item), false, len..=len)
 }
 
 fn team_ref() -> Ty {
@@ -151,16 +190,9 @@ fn player(class: PositionClass) -> Ty {
     let mut fields = vec![
         (
             "first_name",
-            req(Ty::Str {
-                max_chars: NAME_MAX_CHARS,
-            }),
+            req(text(NAME_MAX_CHARS, first_name_charset())),
         ),
-        (
-            "last_name",
-            req(Ty::Str {
-                max_chars: NAME_MAX_CHARS,
-            }),
-        ),
+        ("last_name", req(text(NAME_MAX_CHARS, last_name_charset()))),
         ("jersey", req(int(0, 99))),
         ("face", req(int(0, MAX_FACE))),
         ("rush_speed", req(rating())),
@@ -212,7 +244,7 @@ fn roster() -> Ty {
             row: player(*class),
         })
         .collect();
-    table(None, 2, Rows::BySlot(classes), false)
+    table(None, 2, Rows::BySlot(classes), false, SLOTS..=SLOTS)
 }
 
 fn plays() -> Ty {
@@ -221,12 +253,7 @@ fn plays() -> Ty {
         ("defense", req(script_ref(DEFENSE_SCRIPTS))),
     ]);
     let play = strukt(vec![
-        (
-            "name",
-            req(Ty::Str {
-                max_chars: PLAY_NAME_CHARS,
-            }),
-        ),
+        ("name", req(text(PLAY_NAME_CHARS, play_name_charset()))),
         ("formation", req(int(FORMATIONS.0, FORMATIONS.1))),
         ("calls", req(fixed(8, call))),
     ]);
@@ -242,10 +269,12 @@ fn plays() -> Ty {
             rows: Rows::Uniform(entry),
             add: false,
             delete: false,
+            min_rows: 0,
+            max_rows: None,
         }))
     };
     strukt(vec![
-        ("menu", req(fixed(8, fixed(8, play)))),
+        ("menu", req(fixed(MENU_SLOTS, fixed(MENU_OPTIONS, play)))),
         (OFFENSE_SCRIPTS, req(pool(OFFENSE_SCRIPTS))),
         (DEFENSE_SCRIPTS, req(pool(DEFENSE_SCRIPTS))),
     ])
@@ -262,28 +291,38 @@ fn doc(root: Ty) -> DocSpec {
 /// The type model of every document.
 #[must_use]
 pub fn pack_spec() -> PackSpec {
-    let teams = table(Some(TEAMS_TABLE), 2, Rows::Uniform(team()), false);
-    let rosters = table(Some("rosters"), 2, Rows::Uniform(roster()), false);
+    let teams = TEAM_COUNT..=TEAM_COUNT;
+    let rosters = table(
+        Some("rosters"),
+        2,
+        Rows::Uniform(roster()),
+        false,
+        teams.clone(),
+    );
     let playbooks = table(
         Some("playbooks"),
         2,
-        Rows::Uniform(fixed(8, int(0, 7))),
+        Rows::Uniform(fixed(MENU_SLOTS, int(0, 7))),
         false,
+        teams.clone(),
     );
+    let teams = table(Some(TEAMS_TABLE), 2, Rows::Uniform(team()), false, teams);
     let pick = strukt(vec![("team", req(team_ref())), ("slot", req(int(0, 29)))]);
-    let all_stars = table(None, 1, Rows::Uniform(fixed(30, pick)), false);
-    let game = strukt(vec![("away", req(team_ref())), ("home", req(team_ref()))]);
-    let schedule = table(
+    let all_stars = table(
         None,
-        2,
-        Rows::Uniform(table(None, 2, Rows::Uniform(game), true)),
+        1,
+        Rows::Uniform(fixed(SLOTS, pick)),
         false,
+        CONFERENCES..=CONFERENCES,
     );
+    let game = strukt(vec![("away", req(team_ref())), ("home", req(team_ref()))]);
+    let week = table(None, 2, Rows::Uniform(game), true, 0..=MAX_GAMES_PER_WEEK);
+    let schedule = table(None, 2, Rows::Uniform(week), false, WEEKS..=WEEKS);
     let season = strukt(vec![
         ("year", req(int(0, 9999))),
         ("quarter_length", req(byte())),
         ("clock_rate", req(byte())),
-        ("computer_boost", req(fixed(17, fixed(5, byte())))),
+        ("computer_boost", req(fixed(WEEKS, fixed(5, byte())))),
     ]);
     let docs = [
         (model::TEAMS, teams),
@@ -299,8 +338,9 @@ pub fn pack_spec() -> PackSpec {
             .into_iter()
             .map(|(file, root)| (model::doc_name(file).to_owned(), doc(root)))
             .collect::<BTreeMap<_, _>>(),
-        // The joint name heap budget sums two fields of a nested table,
-        // which a kit budget cannot express: see `rules`.
+        // The joint name heap sums first and last names of every roster
+        // slot, but a kit budget cannot reach strings through slot-typed
+        // rows (`Rows::BySlot`): see `rules`.
         budgets: Vec::new(),
     }
 }
@@ -330,5 +370,22 @@ mod tests {
     fn the_content_spec_builds() {
         let spec = content_spec();
         assert_eq!(spec.docs().len(), model::FILES.len());
+    }
+
+    #[test]
+    fn name_charsets_keep_the_case_split() {
+        let (first, last, play) = (
+            first_name_charset(),
+            last_name_charset(),
+            play_name_charset(),
+        );
+        assert_eq!(first.first_outside("j. r. ada"), None);
+        assert_eq!(first.first_outside("Ada"), Some('A'), "capital in first");
+        assert_eq!(last.first_outside("OX QUILL."), None);
+        assert_eq!(last.first_outside("Quill"), Some('u'), "lowercase in last");
+        assert_eq!(last.first_outside("QU-ILL"), Some('-'));
+        assert_eq!(play.first_outside("SLOT 3;X"), None);
+        assert_eq!(play.first_outside("slot"), Some('s'));
+        assert_eq!(play.first_outside("SLOT-3"), Some('-'));
     }
 }

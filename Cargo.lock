@@ -44,7 +44,6 @@ dependencies = [
  "audible-schema",
  "kit-diag",
  "kit-pack",
- "png",
  "serde_json",
  "sha1",
  "tempfile",
@@ -58,8 +57,10 @@ dependencies = [
  "kit-diag",
  "kit-pack",
  "kit-settings",
+ "png",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -386,8 +387,8 @@ dependencies = [
 
 [[package]]
 name = "kit-diag"
-version = "0.1.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=672314fb09d0fc8115bab17bcafd622ef694595d#672314fb09d0fc8115bab17bcafd622ef694595d"
+version = "0.2.0"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=c1b1048762c9137ab740478d23d51b2e592a53e6#c1b1048762c9137ab740478d23d51b2e592a53e6"
 dependencies = [
  "serde",
  "serde_json",
@@ -395,8 +396,8 @@ dependencies = [
 
 [[package]]
 name = "kit-pack"
-version = "0.1.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=672314fb09d0fc8115bab17bcafd622ef694595d#672314fb09d0fc8115bab17bcafd622ef694595d"
+version = "0.2.0"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=c1b1048762c9137ab740478d23d51b2e592a53e6#c1b1048762c9137ab740478d23d51b2e592a53e6"
 dependencies = [
  "kit-diag",
  "semver",
@@ -406,8 +407,8 @@ dependencies = [
 
 [[package]]
 name = "kit-settings"
-version = "0.1.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=672314fb09d0fc8115bab17bcafd622ef694595d#672314fb09d0fc8115bab17bcafd622ef694595d"
+version = "0.2.0"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=c1b1048762c9137ab740478d23d51b2e592a53e6#c1b1048762c9137ab740478d23d51b2e592a53e6"
 dependencies = [
  "kit-diag",
  "kit-pack",

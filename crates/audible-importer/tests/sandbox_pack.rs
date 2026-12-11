@@ -3,8 +3,8 @@
 
 mod common;
 
-use audible_importer::chr;
 use audible_importer::pack;
+use audible_schema::chr;
 use audible_schema::ext::{PRESENTATION, chr_sheet};
 use audible_schema::model::{self, Game};
 use audible_schema::rating::Rating;
@@ -185,10 +185,55 @@ fn an_art_overlay_replaces_a_sheet_and_is_art_only() {
     assert!(plan.affecting.iter().all(|(id, _)| id.as_str() != "art"));
 }
 
-/// Overlays the kit or the league rules refuse, each with its location.
+/// Overlays the kit or the league rules refuse, each with its location:
+/// the kit's refusals (a value off its ladder, range or character set, a
+/// read-only field, a dangling reference, a table's row count) name the
+/// overlay's patch file; Audible's post-merge rules name the composed
+/// document and pointer they read, which every layer contributed to.
 #[test]
-fn bad_overlays_are_refused_where_the_author_fixes_them() {
-    let cases: [(&str, &str, Value, &str); 6] = [
+fn bad_overlays_report_patch_or_composed_doc_locations() {
+    let league = sandbox::league();
+    // A fifteenth game in week 0, as the kit's differ writes it.
+    let mut crowded = league.clone();
+    let extra = crowded.schedule[3][0];
+    crowded.schedule[0].push(extra);
+    let fifteen = kit_diff(
+        model::SCHEDULE,
+        &docs(&league)[model::SCHEDULE],
+        &docs(&crowded)[model::SCHEDULE],
+    );
+    // Week 1's game 1 given game 0's away team.
+    let week = &league.schedule[1];
+    let twice = week[0].away;
+    let mut cases: Vec<(&str, &str, Value, Vec<String>)> = vec![
+        (
+            "lowercase-last",
+            model::ROSTERS,
+            json!({"2": {"5": {"last_name": "Quill"}}}),
+            vec![
+                "OutsideCharset('u') at `/2/5/last_name`".into(),
+                "lowercase-last/patches/rosters.json".into(),
+            ],
+        ),
+        (
+            "fifteen-games",
+            model::SCHEDULE,
+            fifteen,
+            vec![
+                "the table has 15 rows, not 0 to 14 at `/0`".into(),
+                "fifteen-games/patches/schedule.json".into(),
+            ],
+        ),
+        (
+            "double-booked",
+            model::SCHEDULE,
+            json!({"1": {"1": {"away": twice}}}),
+            vec![format!(
+                "schedule.json#/1/1/away: team {twice} already plays game 0 of week 1"
+            )],
+        ),
+    ];
+    let fixed: [(&str, &str, Value, &str); 6] = [
         (
             "off-ladder",
             model::ROSTERS,
@@ -226,12 +271,19 @@ fn bad_overlays_are_refused_where_the_author_fixes_them() {
             "schedule.json#/1/0: team 4 plays itself",
         ),
     ];
+    cases.extend(
+        fixed
+            .into_iter()
+            .map(|(id, file, p, needle)| (id, file, p, vec![needle.to_owned()])),
+    );
     let tmp = tempfile::tempdir().expect("tempdir");
-    for (id, file, p, needle) in cases {
+    for (id, file, p, needles) in cases {
         let dir = tmp.path().join(id);
         overlay(&dir, id, &[(&format!("patches/{file}"), json_file(&p))]);
         let err = mount_dirs(&[&sandbox_dir(), &dir]).expect_err(id);
-        assert!(err.contains(needle), "{id}: {err}");
+        for needle in needles {
+            assert!(err.contains(&needle), "{id}: {needle:?} in {err}");
+        }
     }
 }
 
@@ -252,9 +304,8 @@ fn league_rules_refuse_what_the_type_model_cannot_express() {
             }
         }),
         ("class", |l| l.all_stars[0][0].slot = 2),
-        ("games", |l| {
-            let g = l.schedule[3].pop().expect("a game");
-            l.schedule[0].push(g);
+        ("already plays", |l| {
+            l.schedule[0][1].away = l.schedule[0][0].away
         }),
         ("255", |l| {
             l.plays.defense_scripts.insert(
@@ -274,5 +325,54 @@ fn league_rules_refuse_what_the_type_model_cannot_express() {
             found.iter().any(|f| f.contains(needle)),
             "{needle}: {found:?}"
         );
+    }
+}
+
+/// A root pack whose table is short of its count: the kit's row counts
+/// refuse it (no overlay moved the count, so none is blamed), as they
+/// refuse an overlay that adds a row past one.
+#[test]
+fn a_root_holds_every_table_to_its_count() {
+    use audible_schema::League;
+    type Damage = fn(&mut League);
+    let cases: [(&str, Damage, &str); 4] = [
+        (
+            "weeks",
+            |l| {
+                l.schedule.pop();
+            },
+            "the table has 16 rows, not 17",
+        ),
+        (
+            "options",
+            |l| {
+                l.plays.menu[0].pop();
+            },
+            "the table has 7 rows, not 8",
+        ),
+        (
+            "slots",
+            |l| {
+                l.rosters[0].0.pop();
+            },
+            "the table has 29 rows, not 30",
+        ),
+        (
+            "all-stars",
+            |l| {
+                l.all_stars[1].pop();
+            },
+            "the table has 29 rows, not 30",
+        ),
+    ];
+    let tmp = tempfile::tempdir().expect("tempdir");
+    for (id, damage, needle) in cases {
+        let mut league = sandbox::league();
+        damage(&mut league);
+        let files = pack::files(&sandbox::manifest(), &league, &sandbox::chr()).expect("files");
+        let dir = tmp.path().join(id);
+        pack::write(&dir, &files).expect("writes");
+        let err = mount_dirs(&[&dir]).expect_err(id);
+        assert!(err.contains(needle), "{id}: {needle:?} in {err}");
     }
 }

@@ -8,13 +8,12 @@
 //! - [`decode`] / [`encode`]: every table to and from typed records
 //!   ([`audible_schema::League`]); the encoder writes a blank image and
 //!   is what the decoder is tested against;
-//! - [`chr`]: CHR banks to and from lossless tile sheet PNGs;
-//! - [`pack`]: writing a root pack; [`retail`]: the retail shape checks.
+//! - [`pack`]: writing a root pack (CHR banks become sheets through
+//!   [`audible_schema::chr`]); [`retail`]: the retail shape checks.
 //!
 //! No cartridge bytes live in this crate: tests build synthetic images.
 
 pub mod cartridge;
-pub mod chr;
 pub mod error;
 pub mod ines;
 pub mod layout;
