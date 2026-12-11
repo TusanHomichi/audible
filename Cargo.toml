@@ -1,5 +1,6 @@
 [workspace]
 members = [
+  "crates/audible-importer",
   "crates/audible-schema",
 ]
 resolver = "3"
@@ -15,8 +16,31 @@ publish = false
 [workspace.metadata.crane]
 name = "audible"
 
+[workspace.dependencies]
+audible-schema = { path = "crates/audible-schema" }
+# reborn-kit is pinned by commit: Renovate moves `rev` (and Cargo.lock) with
+# the kit's main branch, and crane vendors it offline from the lockfile.
+kit-diag = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "672314fb09d0fc8115bab17bcafd622ef694595d" }
+kit-pack = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "672314fb09d0fc8115bab17bcafd622ef694595d" }
+kit-settings = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "672314fb09d0fc8115bab17bcafd622ef694595d" }
+png = "0.18"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.151"
+sha1 = "0.11"
+# Test-only.
+jsonschema = { version = "0.61", default-features = false }
+tempfile = "3.27.0"
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
+missing_docs = "warn"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+# The schema-equivalence suite generates whole leagues; unoptimized it is slow.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2

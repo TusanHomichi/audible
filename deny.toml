@@ -1,0 +1,26 @@
+# What the shipped workspace may depend on (`cargo deny check licenses
+# sources`). Permissive licences only: no GPL, LGPL or AGPL can reach an
+# Audible crate, a crate with no licence fails, and the only git source is
+# reborn-kit, pinned by commit in Cargo.toml.
+
+[graph]
+all-features = true
+
+[licenses]
+# Every licence the current graph uses, and nothing copyleft.
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.93
+
+[licenses.private]
+# Workspace crates are `publish = false`; they are checked like any other.
+ignore = false
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = ["https://github.com/TusanHomichi/reborn-kit"]

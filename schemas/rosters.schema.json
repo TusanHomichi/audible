@@ -1,0 +1,5016 @@
+{
+  "$defs": {
+    "any": {
+      "anyOf": [
+        {
+          "type": [
+            "null",
+            "boolean",
+            "string",
+            "integer"
+          ]
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/any"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/any"
+          },
+          "propertyNames": {
+            "not": {
+              "pattern": "^\\$"
+            }
+          },
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "items": {
+    "items": false,
+    "prefixItems": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "avoid_pass_block": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "pass_accuracy": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "pass_control": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "pass_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_passing": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_pocket": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_rushing": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "avoid_pass_block",
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "pass_accuracy",
+          "pass_control",
+          "pass_speed",
+          "rush_speed",
+          "rushing_power",
+          "sim_passing",
+          "sim_pocket",
+          "sim_rushing"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "avoid_pass_block": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "pass_accuracy": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "pass_control": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "pass_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_passing": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_pocket": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_rushing": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "avoid_pass_block",
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "pass_accuracy",
+          "pass_control",
+          "pass_speed",
+          "rush_speed",
+          "rushing_power",
+          "sim_passing",
+          "sim_pocket",
+          "sim_rushing"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "ball_control": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "receiving": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_catching": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_rushing": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_targets": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_yards_per_catch": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ball_control",
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "receiving",
+          "rush_speed",
+          "rushing_power",
+          "sim_catching",
+          "sim_rushing",
+          "sim_targets",
+          "sim_yards_per_catch"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "ball_control": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "receiving": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_catching": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_rushing": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_targets": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_yards_per_catch": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ball_control",
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "receiving",
+          "rush_speed",
+          "rushing_power",
+          "sim_catching",
+          "sim_rushing",
+          "sim_targets",
+          "sim_yards_per_catch"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "ball_control": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "receiving": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_catching": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_rushing": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_targets": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_yards_per_catch": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ball_control",
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "receiving",
+          "rush_speed",
+          "rushing_power",
+          "sim_catching",
+          "sim_rushing",
+          "sim_targets",
+          "sim_yards_per_catch"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "ball_control": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "receiving": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_catching": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_rushing": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_targets": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_yards_per_catch": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ball_control",
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "receiving",
+          "rush_speed",
+          "rushing_power",
+          "sim_catching",
+          "sim_rushing",
+          "sim_targets",
+          "sim_yards_per_catch"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "ball_control": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "receiving": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_catching": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_rushing": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_targets": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_yards_per_catch": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ball_control",
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "receiving",
+          "rush_speed",
+          "rushing_power",
+          "sim_catching",
+          "sim_rushing",
+          "sim_targets",
+          "sim_yards_per_catch"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "ball_control": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "receiving": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_catching": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_rushing": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_targets": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_yards_per_catch": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ball_control",
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "receiving",
+          "rush_speed",
+          "rushing_power",
+          "sim_catching",
+          "sim_rushing",
+          "sim_targets",
+          "sim_yards_per_catch"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "ball_control": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "receiving": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_catching": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_rushing": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_targets": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_yards_per_catch": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ball_control",
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "receiving",
+          "rush_speed",
+          "rushing_power",
+          "sim_catching",
+          "sim_rushing",
+          "sim_targets",
+          "sim_yards_per_catch"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "ball_control": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "receiving": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_catching": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_rushing": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_targets": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_yards_per_catch": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ball_control",
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "receiving",
+          "rush_speed",
+          "rushing_power",
+          "sim_catching",
+          "sim_rushing",
+          "sim_targets",
+          "sim_yards_per_catch"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "ball_control": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "receiving": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_catching": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_rushing": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_targets": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_yards_per_catch": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ball_control",
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "receiving",
+          "rush_speed",
+          "rushing_power",
+          "sim_catching",
+          "sim_rushing",
+          "sim_targets",
+          "sim_yards_per_catch"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "ball_control": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "receiving": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_catching": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_rushing": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_targets": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_yards_per_catch": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ball_control",
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "receiving",
+          "rush_speed",
+          "rushing_power",
+          "sim_catching",
+          "sim_rushing",
+          "sim_targets",
+          "sim_yards_per_catch"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          }
+        },
+        "required": [
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "rush_speed",
+          "rushing_power"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          }
+        },
+        "required": [
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "rush_speed",
+          "rushing_power"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          }
+        },
+        "required": [
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "rush_speed",
+          "rushing_power"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          }
+        },
+        "required": [
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "rush_speed",
+          "rushing_power"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          }
+        },
+        "required": [
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "rush_speed",
+          "rushing_power"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "pass_interceptions": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "quickness": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_coverage": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_pass_rush": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "pass_interceptions",
+          "quickness",
+          "rush_speed",
+          "rushing_power",
+          "sim_coverage",
+          "sim_pass_rush"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "pass_interceptions": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "quickness": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_coverage": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_pass_rush": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "pass_interceptions",
+          "quickness",
+          "rush_speed",
+          "rushing_power",
+          "sim_coverage",
+          "sim_pass_rush"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "pass_interceptions": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "quickness": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_coverage": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_pass_rush": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "pass_interceptions",
+          "quickness",
+          "rush_speed",
+          "rushing_power",
+          "sim_coverage",
+          "sim_pass_rush"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "pass_interceptions": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "quickness": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_coverage": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_pass_rush": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "pass_interceptions",
+          "quickness",
+          "rush_speed",
+          "rushing_power",
+          "sim_coverage",
+          "sim_pass_rush"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "pass_interceptions": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "quickness": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_coverage": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_pass_rush": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "pass_interceptions",
+          "quickness",
+          "rush_speed",
+          "rushing_power",
+          "sim_coverage",
+          "sim_pass_rush"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "pass_interceptions": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "quickness": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_coverage": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_pass_rush": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "pass_interceptions",
+          "quickness",
+          "rush_speed",
+          "rushing_power",
+          "sim_coverage",
+          "sim_pass_rush"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "pass_interceptions": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "quickness": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_coverage": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_pass_rush": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "pass_interceptions",
+          "quickness",
+          "rush_speed",
+          "rushing_power",
+          "sim_coverage",
+          "sim_pass_rush"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "pass_interceptions": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "quickness": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_coverage": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_pass_rush": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "pass_interceptions",
+          "quickness",
+          "rush_speed",
+          "rushing_power",
+          "sim_coverage",
+          "sim_pass_rush"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "pass_interceptions": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "quickness": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_coverage": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_pass_rush": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "pass_interceptions",
+          "quickness",
+          "rush_speed",
+          "rushing_power",
+          "sim_coverage",
+          "sim_pass_rush"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "pass_interceptions": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "quickness": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_coverage": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_pass_rush": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "pass_interceptions",
+          "quickness",
+          "rush_speed",
+          "rushing_power",
+          "sim_coverage",
+          "sim_pass_rush"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "pass_interceptions": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "quickness": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_coverage": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sim_pass_rush": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "last_name",
+          "max_speed",
+          "pass_interceptions",
+          "quickness",
+          "rush_speed",
+          "rushing_power",
+          "sim_coverage",
+          "sim_pass_rush"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "avoid_kick_block": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kicking_ability": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_kicking": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "avoid_kick_block",
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "kicking_ability",
+          "last_name",
+          "max_speed",
+          "rush_speed",
+          "rushing_power",
+          "sim_kicking"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "avoid_kick_block": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "face": {
+            "maximum": 212,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "hitting_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "jersey": {
+            "maximum": 99,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kicking_ability": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "last_name": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "max_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rush_speed": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "rushing_power": {
+            "enum": [
+              6,
+              13,
+              19,
+              25,
+              31,
+              38,
+              44,
+              50,
+              56,
+              63,
+              69,
+              75,
+              81,
+              88,
+              94,
+              100
+            ]
+          },
+          "sim_kicking": {
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "avoid_kick_block",
+          "face",
+          "first_name",
+          "hitting_power",
+          "jersey",
+          "kicking_ability",
+          "last_name",
+          "max_speed",
+          "rush_speed",
+          "rushing_power",
+          "sim_kicking"
+        ],
+        "type": "object"
+      }
+    ],
+    "type": "array"
+  },
+  "maxItems": 100,
+  "type": "array"
+}

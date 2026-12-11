@@ -1,17 +1,24 @@
-//! Clean-room content pack schema definitions and identifiers for Audible.
+//! Audible's content-pack schema, built on `reborn-kit`.
 //!
-//! Milestone 1 expands this crate with `reborn-kit` table descriptors for rosters,
-//! formations, playbooks, season structures, and palette assets.
+//! - [`spec`]: the kit type model and placement of every document;
+//! - [`model`]: typed records ([`League`]) and their wire form;
+//! - [`rules`]: post-merge rules the kit cannot express;
+//! - [`ext`]: the `mod.json` block, the save presentation policy and the
+//!   `settings.json` block;
+//! - [`mount`]: loading a pack set and reading its league;
+//! - [`schemas`]: generated Draft 2020-12 schemas;
+//! - [`position`] and [`rating`]: roster slots and the rating ladder.
 
-/// Current pack format version expected by Audible.
-pub const PACK_FORMAT_VERSION: u32 = 1;
+pub mod ext;
+pub mod finding;
+pub mod model;
+pub mod mount;
+pub mod position;
+pub mod rating;
+pub mod rules;
+pub mod schemas;
+pub mod spec;
 
-#[cfg(test)]
-mod tests {
-    use super::PACK_FORMAT_VERSION;
-
-    #[test]
-    fn pack_format_version_is_nonzero() {
-        assert_eq!(PACK_FORMAT_VERSION, 1);
-    }
-}
+pub use ext::{AudibleExt, AudibleSettings};
+pub use finding::Finding;
+pub use model::League;

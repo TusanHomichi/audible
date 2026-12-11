@@ -1,11 +1,23 @@
 [package]
 name = "audible-schema"
+description = "Audible's content-pack schema on reborn-kit: tables, placement, post-merge rules, manifest block and settings."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+
+[dependencies]
+kit-diag.workspace = true
+kit-pack.workspace = true
+kit-settings.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+jsonschema.workspace = true
+kit-pack = { workspace = true, features = ["testkit"] }
 
 [lints]
 workspace = true

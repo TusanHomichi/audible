@@ -1,0 +1,729 @@
+{
+  "$defs": {
+    "any": {
+      "anyOf": [
+        {
+          "type": [
+            "null",
+            "boolean",
+            "string",
+            "integer"
+          ]
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/any"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/any"
+          },
+          "propertyNames": {
+            "not": {
+              "pattern": "^\\$"
+            }
+          },
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "additionalProperties": false,
+      "patternProperties": {
+        "^(0|[1-9][0-9]{0,1})$": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "conference_champ_colors": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "patternProperties": {
+                        "^(0|[1-9][0-9]{0,0})$": {
+                          "maximum": 63,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "$replace": {
+                          "items": {
+                            "maximum": 63,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "maxItems": 10,
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "$replace"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "cutscene_uniform": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "colors": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "patternProperties": {
+                                "^(0|[1-9][0-9]{0,0})$": {
+                                  "maximum": 63,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "properties": {},
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "$replace": {
+                                  "items": {
+                                    "maximum": 63,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "maxItems": 10,
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "$replace"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        }
+                      },
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "$replace": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "colors": {
+                              "items": {
+                                "maximum": 63,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "maxItems": 10,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "colors"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "$replace"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "division_champ_colors": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "patternProperties": {
+                        "^(0|[1-9][0-9]{0,0})$": {
+                          "maximum": 63,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "properties": {},
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "$replace": {
+                          "items": {
+                            "maximum": 63,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "maxItems": 10,
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "$replace"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "kick_returner": {
+                  "maximum": 15,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "offense_preference": {
+                  "enum": [
+                    "heavy_pass",
+                    "heavy_run",
+                    "lean_pass",
+                    "lean_run"
+                  ]
+                },
+                "punt_returner": {
+                  "maximum": 15,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "sim_pass_defense": {
+                  "maximum": 15,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "sim_rush_defense": {
+                  "maximum": 15,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "uniform": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "away": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "jersey": {
+                                  "maximum": 63,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "pants": {
+                                  "maximum": 63,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "skin": {
+                                  "maximum": 63,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "$replace": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "jersey": {
+                                      "maximum": 63,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "pants": {
+                                      "maximum": 63,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "skin": {
+                                      "maximum": 63,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "jersey",
+                                    "pants",
+                                    "skin"
+                                  ],
+                                  "type": "object"
+                                }
+                              },
+                              "required": [
+                                "$replace"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "home": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "jersey": {
+                                  "maximum": 63,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "pants": {
+                                  "maximum": 63,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "skin": {
+                                  "maximum": 63,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "$replace": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "jersey": {
+                                      "maximum": 63,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "pants": {
+                                      "maximum": 63,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "skin": {
+                                      "maximum": 63,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "jersey",
+                                    "pants",
+                                    "skin"
+                                  ],
+                                  "type": "object"
+                                }
+                              },
+                              "required": [
+                                "$replace"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        }
+                      },
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "$replace": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "away": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "jersey": {
+                                  "maximum": 63,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "pants": {
+                                  "maximum": 63,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "skin": {
+                                  "maximum": 63,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "jersey",
+                                "pants",
+                                "skin"
+                              ],
+                              "type": "object"
+                            },
+                            "home": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "jersey": {
+                                  "maximum": 63,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "pants": {
+                                  "maximum": 63,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "skin": {
+                                  "maximum": 63,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "jersey",
+                                "pants",
+                                "skin"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "away",
+                            "home"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "$replace"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              },
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "$replace": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "conference_champ_colors": {
+                      "items": {
+                        "maximum": 63,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "maxItems": 10,
+                      "type": "array"
+                    },
+                    "cutscene_uniform": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "colors": {
+                          "items": {
+                            "maximum": 63,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "maxItems": 10,
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "colors"
+                      ],
+                      "type": "object"
+                    },
+                    "division_champ_colors": {
+                      "items": {
+                        "maximum": 63,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "maxItems": 10,
+                      "type": "array"
+                    },
+                    "kick_returner": {
+                      "maximum": 15,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "offense_preference": {
+                      "enum": [
+                        "heavy_pass",
+                        "heavy_run",
+                        "lean_pass",
+                        "lean_run"
+                      ]
+                    },
+                    "punt_returner": {
+                      "maximum": 15,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "sim_pass_defense": {
+                      "maximum": 15,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "sim_rush_defense": {
+                      "maximum": 15,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "uniform": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "away": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "jersey": {
+                              "maximum": 63,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "pants": {
+                              "maximum": 63,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "skin": {
+                              "maximum": 63,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "jersey",
+                            "pants",
+                            "skin"
+                          ],
+                          "type": "object"
+                        },
+                        "home": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "jersey": {
+                              "maximum": 63,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "pants": {
+                              "maximum": 63,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "skin": {
+                              "maximum": 63,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "jersey",
+                            "pants",
+                            "skin"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "away",
+                        "home"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "conference_champ_colors",
+                    "cutscene_uniform",
+                    "division_champ_colors",
+                    "kick_returner",
+                    "offense_preference",
+                    "punt_returner",
+                    "sim_pass_defense",
+                    "sim_rush_defense",
+                    "uniform"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "$replace"
+              ],
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "properties": {},
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "$replace": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "conference_champ_colors": {
+                "items": {
+                  "maximum": 63,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              "cutscene_uniform": {
+                "additionalProperties": false,
+                "properties": {
+                  "colors": {
+                    "items": {
+                      "maximum": 63,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "maxItems": 10,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "colors"
+                ],
+                "type": "object"
+              },
+              "division_champ_colors": {
+                "items": {
+                  "maximum": 63,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              "kick_returner": {
+                "maximum": 15,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "offense_preference": {
+                "enum": [
+                  "heavy_pass",
+                  "heavy_run",
+                  "lean_pass",
+                  "lean_run"
+                ]
+              },
+              "punt_returner": {
+                "maximum": 15,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sim_pass_defense": {
+                "maximum": 15,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sim_rush_defense": {
+                "maximum": 15,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "uniform": {
+                "additionalProperties": false,
+                "properties": {
+                  "away": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "jersey": {
+                        "maximum": 63,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "pants": {
+                        "maximum": 63,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "skin": {
+                        "maximum": 63,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "jersey",
+                      "pants",
+                      "skin"
+                    ],
+                    "type": "object"
+                  },
+                  "home": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "jersey": {
+                        "maximum": 63,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "pants": {
+                        "maximum": 63,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "skin": {
+                        "maximum": 63,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "jersey",
+                      "pants",
+                      "skin"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "away",
+                  "home"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "conference_champ_colors",
+              "cutscene_uniform",
+              "division_champ_colors",
+              "kick_returner",
+              "offense_preference",
+              "punt_returner",
+              "sim_pass_defense",
+              "sim_rush_defense",
+              "uniform"
+            ],
+            "type": "object"
+          },
+          "maxItems": 100,
+          "type": "array"
+        }
+      },
+      "required": [
+        "$replace"
+      ],
+      "type": "object"
+    }
+  ]
+}
