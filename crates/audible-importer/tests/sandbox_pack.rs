@@ -1,0 +1,278 @@
+//! `packs/sandbox/`: freshness against its generator, mounting through
+//! the kit, overlays editing it, and where saves go.
+
+mod common;
+
+use audible_importer::chr;
+use audible_importer::pack;
+use audible_schema::ext::{PRESENTATION, chr_sheet};
+use audible_schema::model::{self, Game};
+use audible_schema::rating::Rating;
+use audible_schema::spec;
+use common::{docs, json_file, mount_dirs, overlay, sandbox, sandbox_dir};
+use kit_pack::compose::{DocWire, decode_doc, diff_doc, doc_patch_to_wire};
+use kit_pack::saves::{SaveScope, save_plan};
+use kit_pack::source::RelPath;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::path::Path;
+
+/// Every file below `dir`, by pack path.
+fn tree(dir: &Path) -> BTreeSet<String> {
+    fn walk(root: &Path, dir: &Path, out: &mut BTreeSet<String>) {
+        for entry in std::fs::read_dir(dir).expect("lists") {
+            let path = entry.expect("entry").path();
+            if path.is_dir() {
+                walk(root, &path, out);
+            } else {
+                let rel = path.strip_prefix(root).expect("below root");
+                out.insert(rel.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    let mut out = BTreeSet::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+/// `AUDIBLE_BLESS=1` rewrites the committed pack from the generator;
+/// otherwise every document must match byte for byte and every sheet
+/// pixel for pixel (PNG compression may differ between encoder versions).
+#[test]
+fn the_committed_sandbox_is_what_the_generator_writes() {
+    let files =
+        pack::files(&sandbox::manifest(), &sandbox::league(), &sandbox::chr()).expect("files");
+    let dir = sandbox_dir();
+    if std::env::var_os("AUDIBLE_BLESS").is_some() {
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).expect("clears the old pack");
+        }
+        pack::write(&dir, &files).expect("writes");
+    }
+    let want: BTreeSet<String> = files.iter().map(|(p, _)| p.clone()).collect();
+    assert_eq!(
+        tree(&dir),
+        want,
+        "packs/sandbox holds other files; rerun with AUDIBLE_BLESS=1"
+    );
+    for (path, bytes) in &files {
+        let on_disk = std::fs::read(dir.join(path)).expect("reads");
+        if path.ends_with(".png") {
+            assert_eq!(
+                chr::decode_sheet(&on_disk).expect("a sheet"),
+                chr::decode_sheet(bytes).expect("a sheet"),
+                "{path} is stale; rerun with AUDIBLE_BLESS=1"
+            );
+        } else {
+            assert!(
+                on_disk == *bytes,
+                "{path} is stale; rerun with AUDIBLE_BLESS=1"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_sandbox_mounts_through_the_kit_and_reads_back_as_generated() {
+    let mounted = mount_dirs(&[&sandbox_dir()]).expect("mounts");
+    assert_eq!(mounted.league, sandbox::league());
+    let l = &mounted.league;
+    assert_eq!(l.rosters.iter().map(|r| r.0.len()).sum::<usize>(), 840);
+    assert_eq!(l.schedule.iter().map(Vec::len).sum::<usize>(), 224);
+    assert!(
+        audible_importer::retail::deviations(l).is_empty(),
+        "the sandbox keeps the retail shape"
+    );
+    let plan = save_plan(&mounted.content, &PRESENTATION);
+    assert!(
+        matches!(plan.scope, SaveScope::Profile { .. }),
+        "a sandbox root never shares vanilla saves"
+    );
+}
+
+/// The patch an overlay needs to turn `before` into `after` for `file`,
+/// produced by the kit's own differ.
+fn kit_diff(file: &str, before: &Value, after: &Value) -> Value {
+    let pack = spec::pack_spec();
+    let doc = &pack.docs[model::doc_name(file)];
+    let node = |v: &Value| decode_doc(doc, &DocWire::File(v.clone())).expect("decodes");
+    let diff = diff_doc(doc, &node(before), &node(after), &BTreeSet::new())
+        .expect("diffs")
+        .expect("differs");
+    match doc_patch_to_wire(doc, &diff) {
+        DocWire::File(v) => v,
+        DocWire::Dir(_) => unreachable!("one file per document"),
+    }
+}
+
+/// A data overlay edits a player rating, a playbook slot, a uniform color
+/// and a schedule matchup with hand-written patches; the composed league
+/// carries every edit, the kit's differ writes the same patches, and the
+/// overlay moves saves to its own profile.
+#[test]
+fn a_data_overlay_composes_over_the_sandbox() {
+    let before = sandbox::league();
+    let mut after = before.clone();
+    after.rosters[3].0[0].profile.max_speed = Rating::from_value(100).expect("on the ladder");
+    let play = (before.playbooks[5][2] + 1) % 8;
+    after.playbooks[5][2] = play;
+    after.teams[7].uniform.home.jersey = 0x2A;
+    let game = before.schedule[0][0];
+    after.schedule[0][0] = Game {
+        away: game.home,
+        home: game.away,
+    };
+    let patches = [
+        (model::ROSTERS, json!({"3": {"0": {"max_speed": 100}}})),
+        (model::PLAYBOOKS, json!({"5": {"2": play}})),
+        (
+            model::TEAMS,
+            json!({"7": {"uniform": {"home": {"jersey": 0x2A}}}}),
+        ),
+        (
+            model::SCHEDULE,
+            json!({"0": {"0": {"away": game.home, "home": game.away}}}),
+        ),
+    ];
+    let (b, a) = (docs(&before), docs(&after));
+    for (file, p) in &patches {
+        assert_eq!(&kit_diff(file, &b[file], &a[file]), p, "{file}");
+    }
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let edit = tmp.path().join("edit");
+    let files: Vec<(String, Vec<u8>)> = patches
+        .iter()
+        .map(|(f, p)| (format!("patches/{f}"), json_file(p)))
+        .collect();
+    let refs: Vec<(&str, Vec<u8>)> = files.iter().map(|(p, b)| (p.as_str(), b.clone())).collect();
+    overlay(&edit, "edit", &refs);
+    let mounted = mount_dirs(&[&sandbox_dir(), &edit]).expect("mounts");
+    assert_eq!(mounted.league, after);
+    let plan = save_plan(&mounted.content, &PRESENTATION);
+    assert!(plan.affecting.iter().any(|(id, _)| id.as_str() == "edit"));
+    assert!(plan.art_only.is_empty());
+    assert!(matches!(plan.scope, SaveScope::Profile { .. }));
+}
+
+/// An overlay that only replaces a CHR sheet is art-only: it wins the
+/// asset, leaves the league alone and adds no save cause of its own (the
+/// sandbox root still isolates saves; a base root keeps them vanilla, see
+/// `synthetic_cartridge.rs`).
+#[test]
+fn an_art_overlay_replaces_a_sheet_and_is_art_only() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let art = tmp.path().join("art");
+    let mut bank = sandbox::chr()[..chr::BANK].to_vec();
+    bank.iter_mut().for_each(|b| *b = !*b);
+    overlay(
+        &art,
+        "art",
+        &[(
+            "assets/chr/bank_00.png",
+            chr::encode_sheet(&bank).expect("sheet"),
+        )],
+    );
+    let mounted = mount_dirs(&[&sandbox_dir(), &art]).expect("mounts");
+    assert_eq!(mounted.league, sandbox::league());
+    let sheet = RelPath::parse(&chr_sheet(0)).expect("path");
+    assert_eq!(mounted.content.assets[&sheet].layer, 1);
+    assert_eq!(mounted.content.assets[&sheet].pack.as_str(), "art");
+    let plan = save_plan(&mounted.content, &PRESENTATION);
+    assert_eq!(
+        plan.art_only.iter().map(|p| p.as_str()).collect::<Vec<_>>(),
+        ["art"]
+    );
+    assert!(plan.affecting.iter().all(|(id, _)| id.as_str() != "art"));
+}
+
+/// Overlays the kit or the league rules refuse, each with its location.
+#[test]
+fn bad_overlays_are_refused_where_the_author_fixes_them() {
+    let cases: [(&str, &str, Value, &str); 6] = [
+        (
+            "off-ladder",
+            model::ROSTERS,
+            json!({"0": {"0": {"max_speed": 99}}}),
+            "patches/rosters.json",
+        ),
+        (
+            "read-only",
+            model::TEAMS,
+            json!({"0": {"base_formation": "four_wide"}}),
+            "patches/teams.json",
+        ),
+        (
+            "dangling",
+            model::SCHEDULE,
+            json!({"0": {"0": {"home": 28}}}),
+            "patches/schedule.json",
+        ),
+        (
+            "bad-palette",
+            model::TEAMS,
+            json!({"1": {"uniform": {"away": {"jersey": 64}}}}),
+            "patches/teams.json",
+        ),
+        (
+            "long-name",
+            model::ROSTERS,
+            json!({"2": {"5": {"first_name": "abcdefgh", "last_name": "ABCDEFGHIJ"}}}),
+            "rosters.json#/2/5",
+        ),
+        (
+            "self-game",
+            model::SCHEDULE,
+            json!({"1": {"0": {"away": 4, "home": 4}}}),
+            "schedule.json#/1/0: team 4 plays itself",
+        ),
+    ];
+    let tmp = tempfile::tempdir().expect("tempdir");
+    for (id, file, p, needle) in cases {
+        let dir = tmp.path().join(id);
+        overlay(&dir, id, &[(&format!("patches/{file}"), json_file(&p))]);
+        let err = mount_dirs(&[&sandbox_dir(), &dir]).expect_err(id);
+        assert!(err.contains(needle), "{id}: {err}");
+    }
+}
+
+/// The rules the kit's type model cannot express, each refusing a league
+/// that breaks it.
+#[test]
+fn league_rules_refuse_what_the_type_model_cannot_express() {
+    use audible_schema::League;
+    use audible_schema::model::ScriptEntry;
+    use audible_schema::rules;
+    let base = sandbox::league();
+    type Damage = fn(&mut League);
+    let breaks: [(&str, Damage); 4] = [
+        ("bytes", |l| {
+            for p in l.rosters.iter_mut().flat_map(|r| r.0.iter_mut()) {
+                p.profile.first_name = "abcdefg".into();
+                p.profile.last_name = "ABCDEFGHI".into();
+            }
+        }),
+        ("class", |l| l.all_stars[0][0].slot = 2),
+        ("games", |l| {
+            let g = l.schedule[3].pop().expect("a game");
+            l.schedule[0].push(g);
+        }),
+        ("255", |l| {
+            l.plays.defense_scripts.insert(
+                300,
+                ScriptEntry {
+                    cartridge_scripts: None,
+                },
+            );
+        }),
+    ];
+    assert!(rules::check(&base).is_empty());
+    for (needle, damage) in breaks {
+        let mut l = base.clone();
+        damage(&mut l);
+        let found: Vec<String> = rules::check(&l).iter().map(ToString::to_string).collect();
+        assert!(
+            found.iter().any(|f| f.contains(needle)),
+            "{needle}: {found:?}"
+        );
+    }
+}

@@ -1,0 +1,1486 @@
+[
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      1,
+      48,
+      1,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        1,
+        18,
+        48,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      1,
+      48,
+      18,
+      48
+    ],
+    "kick_returner": 2,
+    "offense_preference": "lean_run",
+    "punt_returner": 6,
+    "sim_pass_defense": 13,
+    "sim_rush_defense": 5,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 18,
+        "skin": 23
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 1,
+        "pants": 18,
+        "skin": 23
+      }
+    }
+  },
+  {
+    "base_formation": "four_wide",
+    "conference_champ_colors": [
+      42,
+      39,
+      42,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        42,
+        21,
+        39,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      42,
+      39,
+      21,
+      48
+    ],
+    "kick_returner": 9,
+    "offense_preference": "lean_pass",
+    "punt_returner": 2,
+    "sim_pass_defense": 8,
+    "sim_rush_defense": 8,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 21,
+        "skin": 7
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 42,
+        "pants": 21,
+        "skin": 7
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      9,
+      26,
+      9,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        9,
+        39,
+        26,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      9,
+      26,
+      39,
+      48
+    ],
+    "kick_returner": 5,
+    "offense_preference": "heavy_run",
+    "punt_returner": 4,
+    "sim_pass_defense": 4,
+    "sim_rush_defense": 6,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 39,
+        "skin": 39
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 9,
+        "pants": 39,
+        "skin": 39
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      5,
+      1,
+      5,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        5,
+        48,
+        1,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      5,
+      1,
+      48,
+      48
+    ],
+    "kick_returner": 7,
+    "offense_preference": "lean_run",
+    "punt_returner": 9,
+    "sim_pass_defense": 13,
+    "sim_rush_defense": 13,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 48,
+        "skin": 7
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 5,
+        "pants": 48,
+        "skin": 7
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      48,
+      1,
+      48,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        48,
+        42,
+        1,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      48,
+      1,
+      42,
+      48
+    ],
+    "kick_returner": 8,
+    "offense_preference": "heavy_pass",
+    "punt_returner": 9,
+    "sim_pass_defense": 12,
+    "sim_rush_defense": 5,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 42,
+        "skin": 23
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 48,
+        "pants": 42,
+        "skin": 23
+      }
+    }
+  },
+  {
+    "base_formation": "four_wide",
+    "conference_champ_colors": [
+      26,
+      1,
+      26,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        26,
+        10,
+        1,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      26,
+      1,
+      10,
+      48
+    ],
+    "kick_returner": 2,
+    "offense_preference": "lean_pass",
+    "punt_returner": 5,
+    "sim_pass_defense": 2,
+    "sim_rush_defense": 6,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 10,
+        "skin": 39
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 26,
+        "pants": 10,
+        "skin": 39
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      18,
+      1,
+      18,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        18,
+        25,
+        1,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      18,
+      1,
+      25,
+      48
+    ],
+    "kick_returner": 8,
+    "offense_preference": "lean_pass",
+    "punt_returner": 2,
+    "sim_pass_defense": 10,
+    "sim_rush_defense": 13,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 25,
+        "skin": 55
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 18,
+        "pants": 25,
+        "skin": 55
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      38,
+      1,
+      38,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        38,
+        17,
+        1,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      38,
+      1,
+      17,
+      48
+    ],
+    "kick_returner": 4,
+    "offense_preference": "lean_pass",
+    "punt_returner": 3,
+    "sim_pass_defense": 11,
+    "sim_rush_defense": 13,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 17,
+        "skin": 39
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 38,
+        "pants": 17,
+        "skin": 39
+      }
+    }
+  },
+  {
+    "base_formation": "three_wide",
+    "conference_champ_colors": [
+      2,
+      2,
+      2,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        2,
+        48,
+        2,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      2,
+      2,
+      48,
+      48
+    ],
+    "kick_returner": 3,
+    "offense_preference": "heavy_pass",
+    "punt_returner": 8,
+    "sim_pass_defense": 10,
+    "sim_rush_defense": 3,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 48,
+        "skin": 7
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 2,
+        "pants": 48,
+        "skin": 7
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      34,
+      5,
+      34,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        34,
+        34,
+        5,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      34,
+      5,
+      34,
+      48
+    ],
+    "kick_returner": 4,
+    "offense_preference": "heavy_pass",
+    "punt_returner": 7,
+    "sim_pass_defense": 11,
+    "sim_rush_defense": 5,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 34,
+        "skin": 39
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 34,
+        "pants": 34,
+        "skin": 39
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      33,
+      9,
+      33,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        33,
+        6,
+        9,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      33,
+      9,
+      6,
+      48
+    ],
+    "kick_returner": 8,
+    "offense_preference": "heavy_run",
+    "punt_returner": 4,
+    "sim_pass_defense": 13,
+    "sim_rush_defense": 2,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 6,
+        "skin": 7
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 33,
+        "pants": 6,
+        "skin": 7
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      18,
+      18,
+      18,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        18,
+        21,
+        18,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      18,
+      18,
+      21,
+      48
+    ],
+    "kick_returner": 3,
+    "offense_preference": "lean_pass",
+    "punt_returner": 2,
+    "sim_pass_defense": 5,
+    "sim_rush_defense": 12,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 21,
+        "skin": 7
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 18,
+        "pants": 21,
+        "skin": 7
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      34,
+      9,
+      34,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        34,
+        15,
+        9,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      34,
+      9,
+      15,
+      48
+    ],
+    "kick_returner": 7,
+    "offense_preference": "lean_pass",
+    "punt_returner": 3,
+    "sim_pass_defense": 5,
+    "sim_rush_defense": 3,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 15,
+        "skin": 39
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 34,
+        "pants": 15,
+        "skin": 39
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      18,
+      5,
+      18,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        18,
+        33,
+        5,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      18,
+      5,
+      33,
+      48
+    ],
+    "kick_returner": 3,
+    "offense_preference": "heavy_run",
+    "punt_returner": 9,
+    "sim_pass_defense": 12,
+    "sim_rush_defense": 10,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 33,
+        "skin": 7
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 18,
+        "pants": 33,
+        "skin": 7
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      34,
+      48,
+      34,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        34,
+        34,
+        48,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      34,
+      48,
+      34,
+      48
+    ],
+    "kick_returner": 4,
+    "offense_preference": "heavy_run",
+    "punt_returner": 4,
+    "sim_pass_defense": 10,
+    "sim_rush_defense": 2,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 34,
+        "skin": 39
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 34,
+        "pants": 34,
+        "skin": 39
+      }
+    }
+  },
+  {
+    "base_formation": "three_wide",
+    "conference_champ_colors": [
+      15,
+      26,
+      15,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        15,
+        34,
+        26,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      15,
+      26,
+      34,
+      48
+    ],
+    "kick_returner": 5,
+    "offense_preference": "heavy_run",
+    "punt_returner": 9,
+    "sim_pass_defense": 9,
+    "sim_rush_defense": 3,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 34,
+        "skin": 23
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 15,
+        "pants": 34,
+        "skin": 23
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      5,
+      1,
+      5,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        5,
+        39,
+        1,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      5,
+      1,
+      39,
+      48
+    ],
+    "kick_returner": 3,
+    "offense_preference": "heavy_pass",
+    "punt_returner": 4,
+    "sim_pass_defense": 4,
+    "sim_rush_defense": 7,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 39,
+        "skin": 23
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 5,
+        "pants": 39,
+        "skin": 23
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      2,
+      48,
+      2,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        2,
+        21,
+        48,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      2,
+      48,
+      21,
+      48
+    ],
+    "kick_returner": 9,
+    "offense_preference": "heavy_pass",
+    "punt_returner": 3,
+    "sim_pass_defense": 6,
+    "sim_rush_defense": 9,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 21,
+        "skin": 23
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 2,
+        "pants": 21,
+        "skin": 23
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      10,
+      5,
+      10,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        10,
+        9,
+        5,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      10,
+      5,
+      9,
+      48
+    ],
+    "kick_returner": 9,
+    "offense_preference": "lean_pass",
+    "punt_returner": 5,
+    "sim_pass_defense": 10,
+    "sim_rush_defense": 11,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 9,
+        "skin": 23
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 10,
+        "pants": 9,
+        "skin": 23
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      41,
+      34,
+      41,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        41,
+        1,
+        34,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      41,
+      34,
+      1,
+      48
+    ],
+    "kick_returner": 9,
+    "offense_preference": "heavy_pass",
+    "punt_returner": 2,
+    "sim_pass_defense": 2,
+    "sim_rush_defense": 5,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 1,
+        "skin": 23
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 41,
+        "pants": 1,
+        "skin": 23
+      }
+    }
+  },
+  {
+    "base_formation": "four_wide",
+    "conference_champ_colors": [
+      15,
+      33,
+      15,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        15,
+        26,
+        33,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      15,
+      33,
+      26,
+      48
+    ],
+    "kick_returner": 5,
+    "offense_preference": "heavy_pass",
+    "punt_returner": 8,
+    "sim_pass_defense": 3,
+    "sim_rush_defense": 11,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 26,
+        "skin": 39
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 15,
+        "pants": 26,
+        "skin": 39
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      48,
+      48,
+      48,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        48,
+        6,
+        48,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      48,
+      48,
+      6,
+      48
+    ],
+    "kick_returner": 7,
+    "offense_preference": "heavy_pass",
+    "punt_returner": 7,
+    "sim_pass_defense": 4,
+    "sim_rush_defense": 9,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 6,
+        "skin": 39
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 48,
+        "pants": 6,
+        "skin": 39
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      15,
+      10,
+      15,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        15,
+        38,
+        10,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      15,
+      10,
+      38,
+      48
+    ],
+    "kick_returner": 3,
+    "offense_preference": "heavy_pass",
+    "punt_returner": 5,
+    "sim_pass_defense": 2,
+    "sim_rush_defense": 8,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 38,
+        "skin": 39
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 15,
+        "pants": 38,
+        "skin": 39
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      34,
+      38,
+      34,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        34,
+        25,
+        38,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      34,
+      38,
+      25,
+      48
+    ],
+    "kick_returner": 6,
+    "offense_preference": "heavy_pass",
+    "punt_returner": 3,
+    "sim_pass_defense": 13,
+    "sim_rush_defense": 12,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 25,
+        "skin": 23
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 34,
+        "pants": 25,
+        "skin": 23
+      }
+    }
+  },
+  {
+    "base_formation": "four_wide",
+    "conference_champ_colors": [
+      18,
+      48,
+      18,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        18,
+        42,
+        48,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      18,
+      48,
+      42,
+      48
+    ],
+    "kick_returner": 4,
+    "offense_preference": "lean_run",
+    "punt_returner": 5,
+    "sim_pass_defense": 9,
+    "sim_rush_defense": 10,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 42,
+        "skin": 7
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 18,
+        "pants": 42,
+        "skin": 7
+      }
+    }
+  },
+  {
+    "base_formation": "four_wide",
+    "conference_champ_colors": [
+      33,
+      5,
+      33,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        33,
+        1,
+        5,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      33,
+      5,
+      1,
+      48
+    ],
+    "kick_returner": 2,
+    "offense_preference": "heavy_pass",
+    "punt_returner": 9,
+    "sim_pass_defense": 3,
+    "sim_rush_defense": 6,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 1,
+        "skin": 7
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 33,
+        "pants": 1,
+        "skin": 7
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      2,
+      33,
+      2,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        2,
+        21,
+        33,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      2,
+      33,
+      21,
+      48
+    ],
+    "kick_returner": 4,
+    "offense_preference": "heavy_run",
+    "punt_returner": 9,
+    "sim_pass_defense": 2,
+    "sim_rush_defense": 4,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 21,
+        "skin": 23
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 2,
+        "pants": 21,
+        "skin": 23
+      }
+    }
+  },
+  {
+    "base_formation": "two_wide",
+    "conference_champ_colors": [
+      42,
+      15,
+      42,
+      48
+    ],
+    "cutscene_uniform": {
+      "colors": [
+        42,
+        10,
+        15,
+        48
+      ],
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "division_champ_colors": [
+      15,
+      42,
+      15,
+      10,
+      48
+    ],
+    "kick_returner": 7,
+    "offense_preference": "lean_run",
+    "punt_returner": 9,
+    "sim_pass_defense": 5,
+    "sim_rush_defense": 5,
+    "uniform": {
+      "away": {
+        "jersey": 48,
+        "pants": 10,
+        "skin": 7
+      },
+      "extra": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "home": {
+        "jersey": 42,
+        "pants": 10,
+        "skin": 7
+      }
+    }
+  }
+]

@@ -1,0 +1,11 @@
+{
+  "authors": [
+    "Audible contributors"
+  ],
+  "description": "An original fictional league (MIT) for building and testing without a cartridge.",
+  "id": "sandbox",
+  "kind": "sandbox",
+  "name": "Audible Sandbox League",
+  "schema_version": 1,
+  "version": "0.1.0"
+}

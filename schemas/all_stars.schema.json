@@ -1,0 +1,60 @@
+{
+  "$defs": {
+    "any": {
+      "anyOf": [
+        {
+          "type": [
+            "null",
+            "boolean",
+            "string",
+            "integer"
+          ]
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/any"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/any"
+          },
+          "propertyNames": {
+            "not": {
+              "pattern": "^\\$"
+            }
+          },
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "items": {
+    "items": {
+      "additionalProperties": false,
+      "properties": {
+        "slot": {
+          "maximum": 29,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "team": {
+          "maximum": 99,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "slot",
+        "team"
+      ],
+      "type": "object"
+    },
+    "maxItems": 100,
+    "type": "array"
+  },
+  "maxItems": 10,
+  "type": "array"
+}

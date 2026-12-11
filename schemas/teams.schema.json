@@ -1,0 +1,207 @@
+{
+  "$defs": {
+    "any": {
+      "anyOf": [
+        {
+          "type": [
+            "null",
+            "boolean",
+            "string",
+            "integer"
+          ]
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/any"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/any"
+          },
+          "propertyNames": {
+            "not": {
+              "pattern": "^\\$"
+            }
+          },
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "items": {
+    "additionalProperties": false,
+    "properties": {
+      "base_formation": {
+        "enum": [
+          "four_wide",
+          "three_wide",
+          "two_wide"
+        ]
+      },
+      "conference_champ_colors": {
+        "items": {
+          "maximum": 63,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxItems": 10,
+        "type": "array"
+      },
+      "cutscene_uniform": {
+        "additionalProperties": false,
+        "properties": {
+          "colors": {
+            "items": {
+              "maximum": 63,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "extra": {
+            "items": {
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 10,
+            "type": "array"
+          }
+        },
+        "required": [
+          "colors",
+          "extra"
+        ],
+        "type": "object"
+      },
+      "division_champ_colors": {
+        "items": {
+          "maximum": 63,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxItems": 10,
+        "type": "array"
+      },
+      "kick_returner": {
+        "maximum": 15,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "offense_preference": {
+        "enum": [
+          "heavy_pass",
+          "heavy_run",
+          "lean_pass",
+          "lean_run"
+        ]
+      },
+      "punt_returner": {
+        "maximum": 15,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "sim_pass_defense": {
+        "maximum": 15,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "sim_rush_defense": {
+        "maximum": 15,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "uniform": {
+        "additionalProperties": false,
+        "properties": {
+          "away": {
+            "additionalProperties": false,
+            "properties": {
+              "jersey": {
+                "maximum": 63,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "pants": {
+                "maximum": 63,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "skin": {
+                "maximum": 63,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "jersey",
+              "pants",
+              "skin"
+            ],
+            "type": "object"
+          },
+          "extra": {
+            "items": {
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "home": {
+            "additionalProperties": false,
+            "properties": {
+              "jersey": {
+                "maximum": 63,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "pants": {
+                "maximum": 63,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "skin": {
+                "maximum": 63,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "jersey",
+              "pants",
+              "skin"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "away",
+          "extra",
+          "home"
+        ],
+        "type": "object"
+      }
+    },
+    "required": [
+      "base_formation",
+      "conference_champ_colors",
+      "cutscene_uniform",
+      "division_champ_colors",
+      "kick_returner",
+      "offense_preference",
+      "punt_returner",
+      "sim_pass_defense",
+      "sim_rush_defense",
+      "uniform"
+    ],
+    "type": "object"
+  },
+  "maxItems": 100,
+  "type": "array"
+}

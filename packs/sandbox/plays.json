@@ -1,0 +1,2496 @@
+{
+  "defense_scripts": {
+    "0": {},
+    "1": {},
+    "10": {},
+    "11": {},
+    "12": {},
+    "13": {},
+    "14": {},
+    "15": {},
+    "2": {},
+    "3": {},
+    "4": {},
+    "5": {},
+    "6": {},
+    "7": {},
+    "8": {},
+    "9": {}
+  },
+  "menu": [
+    [
+      {
+        "calls": [
+          {
+            "defense": 0,
+            "offense": 0
+          },
+          {
+            "defense": 5,
+            "offense": 1
+          },
+          {
+            "defense": 10,
+            "offense": 2
+          },
+          {
+            "defense": 15,
+            "offense": 3
+          },
+          {
+            "defense": 4,
+            "offense": 4
+          },
+          {
+            "defense": 9,
+            "offense": 5
+          },
+          {
+            "defense": 14,
+            "offense": 6
+          },
+          {
+            "defense": 3,
+            "offense": 7
+          }
+        ],
+        "formation": 5,
+        "name": "SUMMIT DIVE"
+      },
+      {
+        "calls": [
+          {
+            "defense": 1,
+            "offense": 3
+          },
+          {
+            "defense": 6,
+            "offense": 4
+          },
+          {
+            "defense": 11,
+            "offense": 5
+          },
+          {
+            "defense": 0,
+            "offense": 6
+          },
+          {
+            "defense": 5,
+            "offense": 7
+          },
+          {
+            "defense": 10,
+            "offense": 8
+          },
+          {
+            "defense": 15,
+            "offense": 9
+          },
+          {
+            "defense": 4,
+            "offense": 10
+          }
+        ],
+        "formation": 11,
+        "name": "FERN TOSS"
+      },
+      {
+        "calls": [
+          {
+            "defense": 2,
+            "offense": 6
+          },
+          {
+            "defense": 7,
+            "offense": 7
+          },
+          {
+            "defense": 12,
+            "offense": 8
+          },
+          {
+            "defense": 1,
+            "offense": 9
+          },
+          {
+            "defense": 6,
+            "offense": 10
+          },
+          {
+            "defense": 11,
+            "offense": 11
+          },
+          {
+            "defense": 0,
+            "offense": 12
+          },
+          {
+            "defense": 5,
+            "offense": 13
+          }
+        ],
+        "formation": 10,
+        "name": "FJORD TRAP"
+      },
+      {
+        "calls": [
+          {
+            "defense": 3,
+            "offense": 9
+          },
+          {
+            "defense": 8,
+            "offense": 10
+          },
+          {
+            "defense": 13,
+            "offense": 11
+          },
+          {
+            "defense": 2,
+            "offense": 12
+          },
+          {
+            "defense": 7,
+            "offense": 13
+          },
+          {
+            "defense": 12,
+            "offense": 14
+          },
+          {
+            "defense": 1,
+            "offense": 15
+          },
+          {
+            "defense": 6,
+            "offense": 16
+          }
+        ],
+        "formation": 6,
+        "name": "KESTREL DRAW"
+      },
+      {
+        "calls": [
+          {
+            "defense": 4,
+            "offense": 12
+          },
+          {
+            "defense": 9,
+            "offense": 13
+          },
+          {
+            "defense": 14,
+            "offense": 14
+          },
+          {
+            "defense": 3,
+            "offense": 15
+          },
+          {
+            "defense": 8,
+            "offense": 16
+          },
+          {
+            "defense": 13,
+            "offense": 17
+          },
+          {
+            "defense": 2,
+            "offense": 18
+          },
+          {
+            "defense": 7,
+            "offense": 19
+          }
+        ],
+        "formation": 4,
+        "name": "HARBOR SWEEP"
+      },
+      {
+        "calls": [
+          {
+            "defense": 5,
+            "offense": 15
+          },
+          {
+            "defense": 10,
+            "offense": 16
+          },
+          {
+            "defense": 15,
+            "offense": 17
+          },
+          {
+            "defense": 4,
+            "offense": 18
+          },
+          {
+            "defense": 9,
+            "offense": 19
+          },
+          {
+            "defense": 14,
+            "offense": 20
+          },
+          {
+            "defense": 3,
+            "offense": 21
+          },
+          {
+            "defense": 8,
+            "offense": 22
+          }
+        ],
+        "formation": 5,
+        "name": "FJORD OPTION"
+      },
+      {
+        "calls": [
+          {
+            "defense": 6,
+            "offense": 18
+          },
+          {
+            "defense": 11,
+            "offense": 19
+          },
+          {
+            "defense": 0,
+            "offense": 20
+          },
+          {
+            "defense": 5,
+            "offense": 21
+          },
+          {
+            "defense": 10,
+            "offense": 22
+          },
+          {
+            "defense": 15,
+            "offense": 23
+          },
+          {
+            "defense": 4,
+            "offense": 0
+          },
+          {
+            "defense": 9,
+            "offense": 1
+          }
+        ],
+        "formation": 7,
+        "name": "CINDER COUNTER"
+      },
+      {
+        "calls": [
+          {
+            "defense": 7,
+            "offense": 21
+          },
+          {
+            "defense": 12,
+            "offense": 22
+          },
+          {
+            "defense": 1,
+            "offense": 23
+          },
+          {
+            "defense": 6,
+            "offense": 0
+          },
+          {
+            "defense": 11,
+            "offense": 1
+          },
+          {
+            "defense": 0,
+            "offense": 2
+          },
+          {
+            "defense": 5,
+            "offense": 3
+          },
+          {
+            "defense": 10,
+            "offense": 4
+          }
+        ],
+        "formation": 11,
+        "name": "MESA WEDGE"
+      }
+    ],
+    [
+      {
+        "calls": [
+          {
+            "defense": 8,
+            "offense": 0
+          },
+          {
+            "defense": 13,
+            "offense": 1
+          },
+          {
+            "defense": 2,
+            "offense": 2
+          },
+          {
+            "defense": 7,
+            "offense": 3
+          },
+          {
+            "defense": 12,
+            "offense": 4
+          },
+          {
+            "defense": 1,
+            "offense": 5
+          },
+          {
+            "defense": 6,
+            "offense": 6
+          },
+          {
+            "defense": 11,
+            "offense": 7
+          }
+        ],
+        "formation": 4,
+        "name": "EMBER DIVE"
+      },
+      {
+        "calls": [
+          {
+            "defense": 9,
+            "offense": 3
+          },
+          {
+            "defense": 14,
+            "offense": 4
+          },
+          {
+            "defense": 3,
+            "offense": 5
+          },
+          {
+            "defense": 8,
+            "offense": 6
+          },
+          {
+            "defense": 13,
+            "offense": 7
+          },
+          {
+            "defense": 2,
+            "offense": 8
+          },
+          {
+            "defense": 7,
+            "offense": 9
+          },
+          {
+            "defense": 12,
+            "offense": 10
+          }
+        ],
+        "formation": 9,
+        "name": "OSPREY TOSS"
+      },
+      {
+        "calls": [
+          {
+            "defense": 10,
+            "offense": 6
+          },
+          {
+            "defense": 15,
+            "offense": 7
+          },
+          {
+            "defense": 4,
+            "offense": 8
+          },
+          {
+            "defense": 9,
+            "offense": 9
+          },
+          {
+            "defense": 14,
+            "offense": 10
+          },
+          {
+            "defense": 3,
+            "offense": 11
+          },
+          {
+            "defense": 8,
+            "offense": 12
+          },
+          {
+            "defense": 13,
+            "offense": 13
+          }
+        ],
+        "formation": 11,
+        "name": "CINDER TRAP"
+      },
+      {
+        "calls": [
+          {
+            "defense": 11,
+            "offense": 9
+          },
+          {
+            "defense": 0,
+            "offense": 10
+          },
+          {
+            "defense": 5,
+            "offense": 11
+          },
+          {
+            "defense": 10,
+            "offense": 12
+          },
+          {
+            "defense": 15,
+            "offense": 13
+          },
+          {
+            "defense": 4,
+            "offense": 14
+          },
+          {
+            "defense": 9,
+            "offense": 15
+          },
+          {
+            "defense": 14,
+            "offense": 16
+          }
+        ],
+        "formation": 9,
+        "name": "MESA DRAW"
+      },
+      {
+        "calls": [
+          {
+            "defense": 12,
+            "offense": 12
+          },
+          {
+            "defense": 1,
+            "offense": 13
+          },
+          {
+            "defense": 6,
+            "offense": 14
+          },
+          {
+            "defense": 11,
+            "offense": 15
+          },
+          {
+            "defense": 0,
+            "offense": 16
+          },
+          {
+            "defense": 5,
+            "offense": 17
+          },
+          {
+            "defense": 10,
+            "offense": 18
+          },
+          {
+            "defense": 15,
+            "offense": 19
+          }
+        ],
+        "formation": 10,
+        "name": "WILLOW SWEEP"
+      },
+      {
+        "calls": [
+          {
+            "defense": 13,
+            "offense": 15
+          },
+          {
+            "defense": 2,
+            "offense": 16
+          },
+          {
+            "defense": 7,
+            "offense": 17
+          },
+          {
+            "defense": 12,
+            "offense": 18
+          },
+          {
+            "defense": 1,
+            "offense": 19
+          },
+          {
+            "defense": 6,
+            "offense": 20
+          },
+          {
+            "defense": 11,
+            "offense": 21
+          },
+          {
+            "defense": 0,
+            "offense": 22
+          }
+        ],
+        "formation": 6,
+        "name": "ANVIL OPTION"
+      },
+      {
+        "calls": [
+          {
+            "defense": 14,
+            "offense": 18
+          },
+          {
+            "defense": 3,
+            "offense": 19
+          },
+          {
+            "defense": 8,
+            "offense": 20
+          },
+          {
+            "defense": 13,
+            "offense": 21
+          },
+          {
+            "defense": 2,
+            "offense": 22
+          },
+          {
+            "defense": 7,
+            "offense": 23
+          },
+          {
+            "defense": 12,
+            "offense": 0
+          },
+          {
+            "defense": 1,
+            "offense": 1
+          }
+        ],
+        "formation": 10,
+        "name": "LANTERN COUNTER"
+      },
+      {
+        "calls": [
+          {
+            "defense": 15,
+            "offense": 21
+          },
+          {
+            "defense": 4,
+            "offense": 22
+          },
+          {
+            "defense": 9,
+            "offense": 23
+          },
+          {
+            "defense": 14,
+            "offense": 0
+          },
+          {
+            "defense": 3,
+            "offense": 1
+          },
+          {
+            "defense": 8,
+            "offense": 2
+          },
+          {
+            "defense": 13,
+            "offense": 3
+          },
+          {
+            "defense": 2,
+            "offense": 4
+          }
+        ],
+        "formation": 6,
+        "name": "HARBOR WEDGE"
+      }
+    ],
+    [
+      {
+        "calls": [
+          {
+            "defense": 0,
+            "offense": 0
+          },
+          {
+            "defense": 5,
+            "offense": 1
+          },
+          {
+            "defense": 10,
+            "offense": 2
+          },
+          {
+            "defense": 15,
+            "offense": 3
+          },
+          {
+            "defense": 4,
+            "offense": 4
+          },
+          {
+            "defense": 9,
+            "offense": 5
+          },
+          {
+            "defense": 14,
+            "offense": 6
+          },
+          {
+            "defense": 3,
+            "offense": 7
+          }
+        ],
+        "formation": 6,
+        "name": "FERN DIVE"
+      },
+      {
+        "calls": [
+          {
+            "defense": 1,
+            "offense": 3
+          },
+          {
+            "defense": 6,
+            "offense": 4
+          },
+          {
+            "defense": 11,
+            "offense": 5
+          },
+          {
+            "defense": 0,
+            "offense": 6
+          },
+          {
+            "defense": 5,
+            "offense": 7
+          },
+          {
+            "defense": 10,
+            "offense": 8
+          },
+          {
+            "defense": 15,
+            "offense": 9
+          },
+          {
+            "defense": 4,
+            "offense": 10
+          }
+        ],
+        "formation": 12,
+        "name": "QUARRY TOSS"
+      },
+      {
+        "calls": [
+          {
+            "defense": 2,
+            "offense": 6
+          },
+          {
+            "defense": 7,
+            "offense": 7
+          },
+          {
+            "defense": 12,
+            "offense": 8
+          },
+          {
+            "defense": 1,
+            "offense": 9
+          },
+          {
+            "defense": 6,
+            "offense": 10
+          },
+          {
+            "defense": 11,
+            "offense": 11
+          },
+          {
+            "defense": 0,
+            "offense": 12
+          },
+          {
+            "defense": 5,
+            "offense": 13
+          }
+        ],
+        "formation": 5,
+        "name": "GRANITE TRAP"
+      },
+      {
+        "calls": [
+          {
+            "defense": 3,
+            "offense": 9
+          },
+          {
+            "defense": 8,
+            "offense": 10
+          },
+          {
+            "defense": 13,
+            "offense": 11
+          },
+          {
+            "defense": 2,
+            "offense": 12
+          },
+          {
+            "defense": 7,
+            "offense": 13
+          },
+          {
+            "defense": 12,
+            "offense": 14
+          },
+          {
+            "defense": 1,
+            "offense": 15
+          },
+          {
+            "defense": 6,
+            "offense": 16
+          }
+        ],
+        "formation": 9,
+        "name": "FERN DRAW"
+      },
+      {
+        "calls": [
+          {
+            "defense": 4,
+            "offense": 12
+          },
+          {
+            "defense": 9,
+            "offense": 13
+          },
+          {
+            "defense": 14,
+            "offense": 14
+          },
+          {
+            "defense": 3,
+            "offense": 15
+          },
+          {
+            "defense": 8,
+            "offense": 16
+          },
+          {
+            "defense": 13,
+            "offense": 17
+          },
+          {
+            "defense": 2,
+            "offense": 18
+          },
+          {
+            "defense": 7,
+            "offense": 19
+          }
+        ],
+        "formation": 10,
+        "name": "FJORD SWEEP"
+      },
+      {
+        "calls": [
+          {
+            "defense": 5,
+            "offense": 15
+          },
+          {
+            "defense": 10,
+            "offense": 16
+          },
+          {
+            "defense": 15,
+            "offense": 17
+          },
+          {
+            "defense": 4,
+            "offense": 18
+          },
+          {
+            "defense": 9,
+            "offense": 19
+          },
+          {
+            "defense": 14,
+            "offense": 20
+          },
+          {
+            "defense": 3,
+            "offense": 21
+          },
+          {
+            "defense": 8,
+            "offense": 22
+          }
+        ],
+        "formation": 9,
+        "name": "HARBOR OPTION"
+      },
+      {
+        "calls": [
+          {
+            "defense": 6,
+            "offense": 18
+          },
+          {
+            "defense": 11,
+            "offense": 19
+          },
+          {
+            "defense": 0,
+            "offense": 20
+          },
+          {
+            "defense": 5,
+            "offense": 21
+          },
+          {
+            "defense": 10,
+            "offense": 22
+          },
+          {
+            "defense": 15,
+            "offense": 23
+          },
+          {
+            "defense": 4,
+            "offense": 0
+          },
+          {
+            "defense": 9,
+            "offense": 1
+          }
+        ],
+        "formation": 5,
+        "name": "OSPREY COUNTER"
+      },
+      {
+        "calls": [
+          {
+            "defense": 7,
+            "offense": 21
+          },
+          {
+            "defense": 12,
+            "offense": 22
+          },
+          {
+            "defense": 1,
+            "offense": 23
+          },
+          {
+            "defense": 6,
+            "offense": 0
+          },
+          {
+            "defense": 11,
+            "offense": 1
+          },
+          {
+            "defense": 0,
+            "offense": 2
+          },
+          {
+            "defense": 5,
+            "offense": 3
+          },
+          {
+            "defense": 10,
+            "offense": 4
+          }
+        ],
+        "formation": 9,
+        "name": "ANVIL WEDGE"
+      }
+    ],
+    [
+      {
+        "calls": [
+          {
+            "defense": 8,
+            "offense": 0
+          },
+          {
+            "defense": 13,
+            "offense": 1
+          },
+          {
+            "defense": 2,
+            "offense": 2
+          },
+          {
+            "defense": 7,
+            "offense": 3
+          },
+          {
+            "defense": 12,
+            "offense": 4
+          },
+          {
+            "defense": 1,
+            "offense": 5
+          },
+          {
+            "defense": 6,
+            "offense": 6
+          },
+          {
+            "defense": 11,
+            "offense": 7
+          }
+        ],
+        "formation": 6,
+        "name": "MESA DIVE"
+      },
+      {
+        "calls": [
+          {
+            "defense": 9,
+            "offense": 3
+          },
+          {
+            "defense": 14,
+            "offense": 4
+          },
+          {
+            "defense": 3,
+            "offense": 5
+          },
+          {
+            "defense": 8,
+            "offense": 6
+          },
+          {
+            "defense": 13,
+            "offense": 7
+          },
+          {
+            "defense": 2,
+            "offense": 8
+          },
+          {
+            "defense": 7,
+            "offense": 9
+          },
+          {
+            "defense": 12,
+            "offense": 10
+          }
+        ],
+        "formation": 7,
+        "name": "WILLOW TOSS"
+      },
+      {
+        "calls": [
+          {
+            "defense": 10,
+            "offense": 6
+          },
+          {
+            "defense": 15,
+            "offense": 7
+          },
+          {
+            "defense": 4,
+            "offense": 8
+          },
+          {
+            "defense": 9,
+            "offense": 9
+          },
+          {
+            "defense": 14,
+            "offense": 10
+          },
+          {
+            "defense": 3,
+            "offense": 11
+          },
+          {
+            "defense": 8,
+            "offense": 12
+          },
+          {
+            "defense": 13,
+            "offense": 13
+          }
+        ],
+        "formation": 5,
+        "name": "EMBER TRAP"
+      },
+      {
+        "calls": [
+          {
+            "defense": 11,
+            "offense": 9
+          },
+          {
+            "defense": 0,
+            "offense": 10
+          },
+          {
+            "defense": 5,
+            "offense": 11
+          },
+          {
+            "defense": 10,
+            "offense": 12
+          },
+          {
+            "defense": 15,
+            "offense": 13
+          },
+          {
+            "defense": 4,
+            "offense": 14
+          },
+          {
+            "defense": 9,
+            "offense": 15
+          },
+          {
+            "defense": 14,
+            "offense": 16
+          }
+        ],
+        "formation": 5,
+        "name": "CINDER DRAW"
+      },
+      {
+        "calls": [
+          {
+            "defense": 12,
+            "offense": 12
+          },
+          {
+            "defense": 1,
+            "offense": 13
+          },
+          {
+            "defense": 6,
+            "offense": 14
+          },
+          {
+            "defense": 11,
+            "offense": 15
+          },
+          {
+            "defense": 0,
+            "offense": 16
+          },
+          {
+            "defense": 5,
+            "offense": 17
+          },
+          {
+            "defense": 10,
+            "offense": 18
+          },
+          {
+            "defense": 15,
+            "offense": 19
+          }
+        ],
+        "formation": 12,
+        "name": "CINDER SWEEP"
+      },
+      {
+        "calls": [
+          {
+            "defense": 13,
+            "offense": 15
+          },
+          {
+            "defense": 2,
+            "offense": 16
+          },
+          {
+            "defense": 7,
+            "offense": 17
+          },
+          {
+            "defense": 12,
+            "offense": 18
+          },
+          {
+            "defense": 1,
+            "offense": 19
+          },
+          {
+            "defense": 6,
+            "offense": 20
+          },
+          {
+            "defense": 11,
+            "offense": 21
+          },
+          {
+            "defense": 0,
+            "offense": 22
+          }
+        ],
+        "formation": 10,
+        "name": "OSPREY OPTION"
+      },
+      {
+        "calls": [
+          {
+            "defense": 14,
+            "offense": 18
+          },
+          {
+            "defense": 3,
+            "offense": 19
+          },
+          {
+            "defense": 8,
+            "offense": 20
+          },
+          {
+            "defense": 13,
+            "offense": 21
+          },
+          {
+            "defense": 2,
+            "offense": 22
+          },
+          {
+            "defense": 7,
+            "offense": 23
+          },
+          {
+            "defense": 12,
+            "offense": 0
+          },
+          {
+            "defense": 1,
+            "offense": 1
+          }
+        ],
+        "formation": 4,
+        "name": "SUMMIT COUNTER"
+      },
+      {
+        "calls": [
+          {
+            "defense": 15,
+            "offense": 21
+          },
+          {
+            "defense": 4,
+            "offense": 22
+          },
+          {
+            "defense": 9,
+            "offense": 23
+          },
+          {
+            "defense": 14,
+            "offense": 0
+          },
+          {
+            "defense": 3,
+            "offense": 1
+          },
+          {
+            "defense": 8,
+            "offense": 2
+          },
+          {
+            "defense": 13,
+            "offense": 3
+          },
+          {
+            "defense": 2,
+            "offense": 4
+          }
+        ],
+        "formation": 8,
+        "name": "GRANITE WEDGE"
+      }
+    ],
+    [
+      {
+        "calls": [
+          {
+            "defense": 0,
+            "offense": 0
+          },
+          {
+            "defense": 5,
+            "offense": 1
+          },
+          {
+            "defense": 10,
+            "offense": 2
+          },
+          {
+            "defense": 15,
+            "offense": 3
+          },
+          {
+            "defense": 4,
+            "offense": 4
+          },
+          {
+            "defense": 9,
+            "offense": 5
+          },
+          {
+            "defense": 14,
+            "offense": 6
+          },
+          {
+            "defense": 3,
+            "offense": 7
+          }
+        ],
+        "formation": 12,
+        "name": "CINDER POST"
+      },
+      {
+        "calls": [
+          {
+            "defense": 1,
+            "offense": 3
+          },
+          {
+            "defense": 6,
+            "offense": 4
+          },
+          {
+            "defense": 11,
+            "offense": 5
+          },
+          {
+            "defense": 0,
+            "offense": 6
+          },
+          {
+            "defense": 5,
+            "offense": 7
+          },
+          {
+            "defense": 10,
+            "offense": 8
+          },
+          {
+            "defense": 15,
+            "offense": 9
+          },
+          {
+            "defense": 4,
+            "offense": 10
+          }
+        ],
+        "formation": 19,
+        "name": "EMBER CURL"
+      },
+      {
+        "calls": [
+          {
+            "defense": 2,
+            "offense": 6
+          },
+          {
+            "defense": 7,
+            "offense": 7
+          },
+          {
+            "defense": 12,
+            "offense": 8
+          },
+          {
+            "defense": 1,
+            "offense": 9
+          },
+          {
+            "defense": 6,
+            "offense": 10
+          },
+          {
+            "defense": 11,
+            "offense": 11
+          },
+          {
+            "defense": 0,
+            "offense": 12
+          },
+          {
+            "defense": 5,
+            "offense": 13
+          }
+        ],
+        "formation": 15,
+        "name": "SUMMIT SLANT"
+      },
+      {
+        "calls": [
+          {
+            "defense": 3,
+            "offense": 9
+          },
+          {
+            "defense": 8,
+            "offense": 10
+          },
+          {
+            "defense": 13,
+            "offense": 11
+          },
+          {
+            "defense": 2,
+            "offense": 12
+          },
+          {
+            "defense": 7,
+            "offense": 13
+          },
+          {
+            "defense": 12,
+            "offense": 14
+          },
+          {
+            "defense": 1,
+            "offense": 15
+          },
+          {
+            "defense": 6,
+            "offense": 16
+          }
+        ],
+        "formation": 18,
+        "name": "EMBER FADE"
+      },
+      {
+        "calls": [
+          {
+            "defense": 4,
+            "offense": 12
+          },
+          {
+            "defense": 9,
+            "offense": 13
+          },
+          {
+            "defense": 14,
+            "offense": 14
+          },
+          {
+            "defense": 3,
+            "offense": 15
+          },
+          {
+            "defense": 8,
+            "offense": 16
+          },
+          {
+            "defense": 13,
+            "offense": 17
+          },
+          {
+            "defense": 2,
+            "offense": 18
+          },
+          {
+            "defense": 7,
+            "offense": 19
+          }
+        ],
+        "formation": 20,
+        "name": "SUMMIT SCREEN"
+      },
+      {
+        "calls": [
+          {
+            "defense": 5,
+            "offense": 15
+          },
+          {
+            "defense": 10,
+            "offense": 16
+          },
+          {
+            "defense": 15,
+            "offense": 17
+          },
+          {
+            "defense": 4,
+            "offense": 18
+          },
+          {
+            "defense": 9,
+            "offense": 19
+          },
+          {
+            "defense": 14,
+            "offense": 20
+          },
+          {
+            "defense": 3,
+            "offense": 21
+          },
+          {
+            "defense": 8,
+            "offense": 22
+          }
+        ],
+        "formation": 12,
+        "name": "ANVIL CROSS"
+      },
+      {
+        "calls": [
+          {
+            "defense": 6,
+            "offense": 18
+          },
+          {
+            "defense": 11,
+            "offense": 19
+          },
+          {
+            "defense": 0,
+            "offense": 20
+          },
+          {
+            "defense": 5,
+            "offense": 21
+          },
+          {
+            "defense": 10,
+            "offense": 22
+          },
+          {
+            "defense": 15,
+            "offense": 23
+          },
+          {
+            "defense": 4,
+            "offense": 0
+          },
+          {
+            "defense": 9,
+            "offense": 1
+          }
+        ],
+        "formation": 16,
+        "name": "PRAIRIE FLOOD"
+      },
+      {
+        "calls": [
+          {
+            "defense": 7,
+            "offense": 21
+          },
+          {
+            "defense": 12,
+            "offense": 22
+          },
+          {
+            "defense": 1,
+            "offense": 23
+          },
+          {
+            "defense": 6,
+            "offense": 0
+          },
+          {
+            "defense": 11,
+            "offense": 1
+          },
+          {
+            "defense": 0,
+            "offense": 2
+          },
+          {
+            "defense": 5,
+            "offense": 3
+          },
+          {
+            "defense": 10,
+            "offense": 4
+          }
+        ],
+        "formation": 12,
+        "name": "MESA WHEEL"
+      }
+    ],
+    [
+      {
+        "calls": [
+          {
+            "defense": 8,
+            "offense": 0
+          },
+          {
+            "defense": 13,
+            "offense": 1
+          },
+          {
+            "defense": 2,
+            "offense": 2
+          },
+          {
+            "defense": 7,
+            "offense": 3
+          },
+          {
+            "defense": 12,
+            "offense": 4
+          },
+          {
+            "defense": 1,
+            "offense": 5
+          },
+          {
+            "defense": 6,
+            "offense": 6
+          },
+          {
+            "defense": 11,
+            "offense": 7
+          }
+        ],
+        "formation": 14,
+        "name": "TUNDRA POST"
+      },
+      {
+        "calls": [
+          {
+            "defense": 9,
+            "offense": 3
+          },
+          {
+            "defense": 14,
+            "offense": 4
+          },
+          {
+            "defense": 3,
+            "offense": 5
+          },
+          {
+            "defense": 8,
+            "offense": 6
+          },
+          {
+            "defense": 13,
+            "offense": 7
+          },
+          {
+            "defense": 2,
+            "offense": 8
+          },
+          {
+            "defense": 7,
+            "offense": 9
+          },
+          {
+            "defense": 12,
+            "offense": 10
+          }
+        ],
+        "formation": 14,
+        "name": "FERN CURL"
+      },
+      {
+        "calls": [
+          {
+            "defense": 10,
+            "offense": 6
+          },
+          {
+            "defense": 15,
+            "offense": 7
+          },
+          {
+            "defense": 4,
+            "offense": 8
+          },
+          {
+            "defense": 9,
+            "offense": 9
+          },
+          {
+            "defense": 14,
+            "offense": 10
+          },
+          {
+            "defense": 3,
+            "offense": 11
+          },
+          {
+            "defense": 8,
+            "offense": 12
+          },
+          {
+            "defense": 13,
+            "offense": 13
+          }
+        ],
+        "formation": 17,
+        "name": "GRANITE SLANT"
+      },
+      {
+        "calls": [
+          {
+            "defense": 11,
+            "offense": 9
+          },
+          {
+            "defense": 0,
+            "offense": 10
+          },
+          {
+            "defense": 5,
+            "offense": 11
+          },
+          {
+            "defense": 10,
+            "offense": 12
+          },
+          {
+            "defense": 15,
+            "offense": 13
+          },
+          {
+            "defense": 4,
+            "offense": 14
+          },
+          {
+            "defense": 9,
+            "offense": 15
+          },
+          {
+            "defense": 14,
+            "offense": 16
+          }
+        ],
+        "formation": 20,
+        "name": "HARBOR FADE"
+      },
+      {
+        "calls": [
+          {
+            "defense": 12,
+            "offense": 12
+          },
+          {
+            "defense": 1,
+            "offense": 13
+          },
+          {
+            "defense": 6,
+            "offense": 14
+          },
+          {
+            "defense": 11,
+            "offense": 15
+          },
+          {
+            "defense": 0,
+            "offense": 16
+          },
+          {
+            "defense": 5,
+            "offense": 17
+          },
+          {
+            "defense": 10,
+            "offense": 18
+          },
+          {
+            "defense": 15,
+            "offense": 19
+          }
+        ],
+        "formation": 18,
+        "name": "FERN SCREEN"
+      },
+      {
+        "calls": [
+          {
+            "defense": 13,
+            "offense": 15
+          },
+          {
+            "defense": 2,
+            "offense": 16
+          },
+          {
+            "defense": 7,
+            "offense": 17
+          },
+          {
+            "defense": 12,
+            "offense": 18
+          },
+          {
+            "defense": 1,
+            "offense": 19
+          },
+          {
+            "defense": 6,
+            "offense": 20
+          },
+          {
+            "defense": 11,
+            "offense": 21
+          },
+          {
+            "defense": 0,
+            "offense": 22
+          }
+        ],
+        "formation": 21,
+        "name": "CINDER CROSS"
+      },
+      {
+        "calls": [
+          {
+            "defense": 14,
+            "offense": 18
+          },
+          {
+            "defense": 3,
+            "offense": 19
+          },
+          {
+            "defense": 8,
+            "offense": 20
+          },
+          {
+            "defense": 13,
+            "offense": 21
+          },
+          {
+            "defense": 2,
+            "offense": 22
+          },
+          {
+            "defense": 7,
+            "offense": 23
+          },
+          {
+            "defense": 12,
+            "offense": 0
+          },
+          {
+            "defense": 1,
+            "offense": 1
+          }
+        ],
+        "formation": 17,
+        "name": "QUARRY FLOOD"
+      },
+      {
+        "calls": [
+          {
+            "defense": 15,
+            "offense": 21
+          },
+          {
+            "defense": 4,
+            "offense": 22
+          },
+          {
+            "defense": 9,
+            "offense": 23
+          },
+          {
+            "defense": 14,
+            "offense": 0
+          },
+          {
+            "defense": 3,
+            "offense": 1
+          },
+          {
+            "defense": 8,
+            "offense": 2
+          },
+          {
+            "defense": 13,
+            "offense": 3
+          },
+          {
+            "defense": 2,
+            "offense": 4
+          }
+        ],
+        "formation": 12,
+        "name": "OSPREY WHEEL"
+      }
+    ],
+    [
+      {
+        "calls": [
+          {
+            "defense": 0,
+            "offense": 0
+          },
+          {
+            "defense": 5,
+            "offense": 1
+          },
+          {
+            "defense": 10,
+            "offense": 2
+          },
+          {
+            "defense": 15,
+            "offense": 3
+          },
+          {
+            "defense": 4,
+            "offense": 4
+          },
+          {
+            "defense": 9,
+            "offense": 5
+          },
+          {
+            "defense": 14,
+            "offense": 6
+          },
+          {
+            "defense": 3,
+            "offense": 7
+          }
+        ],
+        "formation": 19,
+        "name": "GRANITE POST"
+      },
+      {
+        "calls": [
+          {
+            "defense": 1,
+            "offense": 3
+          },
+          {
+            "defense": 6,
+            "offense": 4
+          },
+          {
+            "defense": 11,
+            "offense": 5
+          },
+          {
+            "defense": 0,
+            "offense": 6
+          },
+          {
+            "defense": 5,
+            "offense": 7
+          },
+          {
+            "defense": 10,
+            "offense": 8
+          },
+          {
+            "defense": 15,
+            "offense": 9
+          },
+          {
+            "defense": 4,
+            "offense": 10
+          }
+        ],
+        "formation": 19,
+        "name": "KESTREL CURL"
+      },
+      {
+        "calls": [
+          {
+            "defense": 2,
+            "offense": 6
+          },
+          {
+            "defense": 7,
+            "offense": 7
+          },
+          {
+            "defense": 12,
+            "offense": 8
+          },
+          {
+            "defense": 1,
+            "offense": 9
+          },
+          {
+            "defense": 6,
+            "offense": 10
+          },
+          {
+            "defense": 11,
+            "offense": 11
+          },
+          {
+            "defense": 0,
+            "offense": 12
+          },
+          {
+            "defense": 5,
+            "offense": 13
+          }
+        ],
+        "formation": 15,
+        "name": "FJORD SLANT"
+      },
+      {
+        "calls": [
+          {
+            "defense": 3,
+            "offense": 9
+          },
+          {
+            "defense": 8,
+            "offense": 10
+          },
+          {
+            "defense": 13,
+            "offense": 11
+          },
+          {
+            "defense": 2,
+            "offense": 12
+          },
+          {
+            "defense": 7,
+            "offense": 13
+          },
+          {
+            "defense": 12,
+            "offense": 14
+          },
+          {
+            "defense": 1,
+            "offense": 15
+          },
+          {
+            "defense": 6,
+            "offense": 16
+          }
+        ],
+        "formation": 18,
+        "name": "TUNDRA FADE"
+      },
+      {
+        "calls": [
+          {
+            "defense": 4,
+            "offense": 12
+          },
+          {
+            "defense": 9,
+            "offense": 13
+          },
+          {
+            "defense": 14,
+            "offense": 14
+          },
+          {
+            "defense": 3,
+            "offense": 15
+          },
+          {
+            "defense": 8,
+            "offense": 16
+          },
+          {
+            "defense": 13,
+            "offense": 17
+          },
+          {
+            "defense": 2,
+            "offense": 18
+          },
+          {
+            "defense": 7,
+            "offense": 19
+          }
+        ],
+        "formation": 10,
+        "name": "TUNDRA SCREEN"
+      },
+      {
+        "calls": [
+          {
+            "defense": 5,
+            "offense": 15
+          },
+          {
+            "defense": 10,
+            "offense": 16
+          },
+          {
+            "defense": 15,
+            "offense": 17
+          },
+          {
+            "defense": 4,
+            "offense": 18
+          },
+          {
+            "defense": 9,
+            "offense": 19
+          },
+          {
+            "defense": 14,
+            "offense": 20
+          },
+          {
+            "defense": 3,
+            "offense": 21
+          },
+          {
+            "defense": 8,
+            "offense": 22
+          }
+        ],
+        "formation": 16,
+        "name": "QUARRY CROSS"
+      },
+      {
+        "calls": [
+          {
+            "defense": 6,
+            "offense": 18
+          },
+          {
+            "defense": 11,
+            "offense": 19
+          },
+          {
+            "defense": 0,
+            "offense": 20
+          },
+          {
+            "defense": 5,
+            "offense": 21
+          },
+          {
+            "defense": 10,
+            "offense": 22
+          },
+          {
+            "defense": 15,
+            "offense": 23
+          },
+          {
+            "defense": 4,
+            "offense": 0
+          },
+          {
+            "defense": 9,
+            "offense": 1
+          }
+        ],
+        "formation": 16,
+        "name": "SUMMIT FLOOD"
+      },
+      {
+        "calls": [
+          {
+            "defense": 7,
+            "offense": 21
+          },
+          {
+            "defense": 12,
+            "offense": 22
+          },
+          {
+            "defense": 1,
+            "offense": 23
+          },
+          {
+            "defense": 6,
+            "offense": 0
+          },
+          {
+            "defense": 11,
+            "offense": 1
+          },
+          {
+            "defense": 0,
+            "offense": 2
+          },
+          {
+            "defense": 5,
+            "offense": 3
+          },
+          {
+            "defense": 10,
+            "offense": 4
+          }
+        ],
+        "formation": 17,
+        "name": "EMBER WHEEL"
+      }
+    ],
+    [
+      {
+        "calls": [
+          {
+            "defense": 8,
+            "offense": 0
+          },
+          {
+            "defense": 13,
+            "offense": 1
+          },
+          {
+            "defense": 2,
+            "offense": 2
+          },
+          {
+            "defense": 7,
+            "offense": 3
+          },
+          {
+            "defense": 12,
+            "offense": 4
+          },
+          {
+            "defense": 1,
+            "offense": 5
+          },
+          {
+            "defense": 6,
+            "offense": 6
+          },
+          {
+            "defense": 11,
+            "offense": 7
+          }
+        ],
+        "formation": 11,
+        "name": "ANVIL POST"
+      },
+      {
+        "calls": [
+          {
+            "defense": 9,
+            "offense": 3
+          },
+          {
+            "defense": 14,
+            "offense": 4
+          },
+          {
+            "defense": 3,
+            "offense": 5
+          },
+          {
+            "defense": 8,
+            "offense": 6
+          },
+          {
+            "defense": 13,
+            "offense": 7
+          },
+          {
+            "defense": 2,
+            "offense": 8
+          },
+          {
+            "defense": 7,
+            "offense": 9
+          },
+          {
+            "defense": 12,
+            "offense": 10
+          }
+        ],
+        "formation": 19,
+        "name": "ANVIL CURL"
+      },
+      {
+        "calls": [
+          {
+            "defense": 10,
+            "offense": 6
+          },
+          {
+            "defense": 15,
+            "offense": 7
+          },
+          {
+            "defense": 4,
+            "offense": 8
+          },
+          {
+            "defense": 9,
+            "offense": 9
+          },
+          {
+            "defense": 14,
+            "offense": 10
+          },
+          {
+            "defense": 3,
+            "offense": 11
+          },
+          {
+            "defense": 8,
+            "offense": 12
+          },
+          {
+            "defense": 13,
+            "offense": 13
+          }
+        ],
+        "formation": 18,
+        "name": "OSPREY SLANT"
+      },
+      {
+        "calls": [
+          {
+            "defense": 11,
+            "offense": 9
+          },
+          {
+            "defense": 0,
+            "offense": 10
+          },
+          {
+            "defense": 5,
+            "offense": 11
+          },
+          {
+            "defense": 10,
+            "offense": 12
+          },
+          {
+            "defense": 15,
+            "offense": 13
+          },
+          {
+            "defense": 4,
+            "offense": 14
+          },
+          {
+            "defense": 9,
+            "offense": 15
+          },
+          {
+            "defense": 14,
+            "offense": 16
+          }
+        ],
+        "formation": 11,
+        "name": "FERN FADE"
+      },
+      {
+        "calls": [
+          {
+            "defense": 12,
+            "offense": 12
+          },
+          {
+            "defense": 1,
+            "offense": 13
+          },
+          {
+            "defense": 6,
+            "offense": 14
+          },
+          {
+            "defense": 11,
+            "offense": 15
+          },
+          {
+            "defense": 0,
+            "offense": 16
+          },
+          {
+            "defense": 5,
+            "offense": 17
+          },
+          {
+            "defense": 10,
+            "offense": 18
+          },
+          {
+            "defense": 15,
+            "offense": 19
+          }
+        ],
+        "formation": 20,
+        "name": "FJORD SCREEN"
+      },
+      {
+        "calls": [
+          {
+            "defense": 13,
+            "offense": 15
+          },
+          {
+            "defense": 2,
+            "offense": 16
+          },
+          {
+            "defense": 7,
+            "offense": 17
+          },
+          {
+            "defense": 12,
+            "offense": 18
+          },
+          {
+            "defense": 1,
+            "offense": 19
+          },
+          {
+            "defense": 6,
+            "offense": 20
+          },
+          {
+            "defense": 11,
+            "offense": 21
+          },
+          {
+            "defense": 0,
+            "offense": 22
+          }
+        ],
+        "formation": 20,
+        "name": "LANTERN CROSS"
+      },
+      {
+        "calls": [
+          {
+            "defense": 14,
+            "offense": 18
+          },
+          {
+            "defense": 3,
+            "offense": 19
+          },
+          {
+            "defense": 8,
+            "offense": 20
+          },
+          {
+            "defense": 13,
+            "offense": 21
+          },
+          {
+            "defense": 2,
+            "offense": 22
+          },
+          {
+            "defense": 7,
+            "offense": 23
+          },
+          {
+            "defense": 12,
+            "offense": 0
+          },
+          {
+            "defense": 1,
+            "offense": 1
+          }
+        ],
+        "formation": 19,
+        "name": "GRANITE FLOOD"
+      },
+      {
+        "calls": [
+          {
+            "defense": 15,
+            "offense": 21
+          },
+          {
+            "defense": 4,
+            "offense": 22
+          },
+          {
+            "defense": 9,
+            "offense": 23
+          },
+          {
+            "defense": 14,
+            "offense": 0
+          },
+          {
+            "defense": 3,
+            "offense": 1
+          },
+          {
+            "defense": 8,
+            "offense": 2
+          },
+          {
+            "defense": 13,
+            "offense": 3
+          },
+          {
+            "defense": 2,
+            "offense": 4
+          }
+        ],
+        "formation": 16,
+        "name": "TUNDRA WHEEL"
+      }
+    ]
+  ],
+  "offense_scripts": {
+    "0": {},
+    "1": {},
+    "10": {},
+    "11": {},
+    "12": {},
+    "13": {},
+    "14": {},
+    "15": {},
+    "16": {},
+    "17": {},
+    "18": {},
+    "19": {},
+    "2": {},
+    "20": {},
+    "21": {},
+    "22": {},
+    "23": {},
+    "3": {},
+    "4": {},
+    "5": {},
+    "6": {},
+    "7": {},
+    "8": {},
+    "9": {}
+  }
+}
