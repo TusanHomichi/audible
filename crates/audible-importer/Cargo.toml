@@ -16,11 +16,8 @@ path = "src/main.rs"
 audible-schema.workspace = true
 kit-diag.workspace = true
 kit-pack.workspace = true
-png.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
-
-[dev-dependencies]
 tempfile.workspace = true
 
 [lints]

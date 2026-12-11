@@ -27,7 +27,8 @@ cargo run --release -p audible-importer --bin audible-import -- path/to/cartridg
 ```
 
 The importer accepts only the US retail image, never overwrites an existing
-pack, and checks what it wrote through the kit before reporting. `packs/base/`
+pack, and checks what it wrote through the kit before moving it into place, so
+a failed import leaves nothing behind to block a retry. `packs/base/`
 is derived from your cartridge: it is ignored by Git and must not be shared.
 [`packs/sandbox/`](packs/README.md) is an original league for building and
 modding without a cartridge.

@@ -7,13 +7,15 @@ mod common;
 
 use audible_importer::cartridge::{Cartridge, CartridgeError, RETAIL_US, hex};
 use audible_importer::layout::NAME_POINTERS;
-use audible_importer::pack::{self, Manifest};
-use audible_importer::{ImportError, Problem, chr, import};
+use audible_importer::pack::{self, Manifest, STAGING_PREFIX, WriteError};
+use audible_importer::{ImportError, Problem, import};
+use audible_schema::chr;
 use audible_schema::ext::PRESENTATION;
 use audible_schema::model;
 use common::{cartridge, json_file, mount_dirs, overlay, sandbox};
 use kit_pack::saves::{SaveScope, save_plan};
 use serde_json::json;
+use std::path::Path;
 use std::process::Command;
 
 struct Fixture {
@@ -40,6 +42,118 @@ fn a_synthetic_cartridge_imports_through_the_retail_path() {
     let import = import(&f.file, &f.cart.identity()).expect("imports");
     assert_eq!(import.league, f.league);
     assert_eq!(import.chr, f.chr);
+}
+
+/// Older dumps fill header bytes 7-15 with a dumper's tag. Those bytes are
+/// not flags (read as flags, `D` names mapper 68), and the headerless image
+/// is what the identity covers, so a tagged dump imports.
+#[test]
+fn a_dumper_tag_in_the_header_still_imports() {
+    let f = fixture();
+    let mut tagged = f.file.clone();
+    tagged[7..16].copy_from_slice(b"DiskDude!");
+    let import = import(&tagged, &f.cart.identity()).expect("imports");
+    assert_eq!(import.league, f.league);
+    assert_eq!(import.chr, f.chr);
+}
+
+/// Names of `dir`'s entries.
+fn entries(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .expect("lists")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// A pack is written whole or not at all: the staging directory never
+/// outlives the write, the target is created (with missing parents) or
+/// filled when empty, and every failure leaves it as it was.
+#[test]
+fn pack_writes_are_staged_and_leave_nothing_behind_on_failure() {
+    let f = fixture();
+    let import = import(&f.file, &f.cart.identity()).expect("imports");
+    let files = pack::files(&Manifest::base(), &import.league, &import.chr).expect("files");
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let root = tmp.path();
+    let staged = |dir: &Path| entries(dir).iter().any(|n| n.starts_with(STAGING_PREFIX));
+
+    // Absent, below parents that do not exist yet.
+    let nested = root.join("a/b/base");
+    pack::write_verified(&nested, &files, &import.league).expect("writes");
+    assert_eq!(
+        mount_dirs(&[&nested]).expect("mounts").league,
+        import.league
+    );
+    assert_eq!(entries(&root.join("a/b")), ["base"]);
+
+    // An existing empty directory is filled.
+    let empty = root.join("empty");
+    std::fs::create_dir(&empty).expect("mkdir");
+    pack::write_verified(&empty, &files, &import.league).expect("writes");
+    assert!(entries(&empty).contains(&"mod.json".to_owned()));
+
+    // Anything else in the way is refused and left alone.
+    let full = root.join("full");
+    std::fs::create_dir(&full).expect("mkdir");
+    std::fs::write(full.join("notes.txt"), b"mine").expect("writes");
+    let file = root.join("file");
+    std::fs::write(&file, b"mine").expect("writes");
+    for occupied in [&full, &file, &nested] {
+        let err = pack::write_verified(occupied, &files, &import.league).expect_err("occupied");
+        assert!(matches!(err, WriteError::Occupied), "{err}");
+    }
+    assert_eq!(entries(&full), ["notes.txt"]);
+    assert_eq!(std::fs::read(&file).expect("reads"), b"mine");
+    #[cfg(unix)]
+    {
+        let link = root.join("link");
+        let target = root.join("target");
+        std::fs::create_dir(&target).expect("mkdir");
+        std::os::unix::fs::symlink(&target, &link).expect("symlink");
+        let err = pack::write(&link, &files).expect_err("a link");
+        assert!(matches!(err, WriteError::Occupied), "{err}");
+        assert!(entries(&target).is_empty());
+    }
+
+    // A pack that reads back differently, or does not check, is never
+    // moved into place: an absent target stays absent, an empty one empty.
+    let mut other = import.league.clone();
+    other.playbooks[0][0] = (other.playbooks[0][0] + 1) % 8;
+    let mut bad_sheet = files.clone();
+    let sheet = bad_sheet
+        .iter_mut()
+        .find(|(p, _)| p == "chr/bank_00.png")
+        .expect("a sheet");
+    sheet.1 = b"not a sheet".to_vec();
+    let failures = root.join("failures");
+    std::fs::create_dir(&failures).expect("mkdir");
+    let absent = failures.join("absent");
+    let still_empty = failures.join("still_empty");
+    std::fs::create_dir(&still_empty).expect("mkdir");
+    for out in [&absent, &still_empty] {
+        let err = pack::write_verified(out, &files, &other).expect_err("differs");
+        assert!(
+            matches!(&err, WriteError::Invalid(why) if why.contains("different league")),
+            "{err}"
+        );
+        let err = pack::write_verified(out, &bad_sheet, &import.league).expect_err("bad sheet");
+        assert!(
+            matches!(&err, WriteError::Invalid(why) if why.contains("is not a CHR sheet")),
+            "{err}"
+        );
+        // A write that fails midway: `x` is a file, so `x/y` cannot be.
+        let err = pack::write(out, &[("x".into(), vec![1]), ("x/y".into(), vec![2])])
+            .expect_err("write fails");
+        assert!(matches!(err, WriteError::Io(_)), "{err}");
+    }
+    assert!(!absent.exists());
+    assert!(entries(&still_empty).is_empty());
+    assert_eq!(entries(&failures), ["still_empty"]);
+    for dir in [root, &root.join("a/b")] {
+        assert!(!staged(dir), "{} holds a staging directory", dir.display());
+    }
 }
 
 /// The written base pack mounts through the kit and reads back as the
@@ -194,4 +308,5 @@ fn the_command_line_refuses_anything_but_the_supported_cartridge() {
     assert!(stderr.contains(&hex(&f.cart.identity().sha1)), "{stderr}");
     assert!(stderr.contains(&hex(&RETAIL_US.sha1)), "{stderr}");
     assert!(!out.exists(), "nothing is written for a refused cartridge");
+    assert_eq!(entries(tmp.path()), ["synthetic.nes"]);
 }

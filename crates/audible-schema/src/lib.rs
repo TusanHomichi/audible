@@ -5,10 +5,13 @@
 //! - [`rules`]: post-merge rules the kit cannot express;
 //! - [`ext`]: the `mod.json` block, the save presentation policy and the
 //!   `settings.json` block;
-//! - [`mount`]: loading a pack set and reading its league;
+//! - [`chr`]: CHR banks to and from lossless tile sheet PNGs;
+//! - [`mount`]: loading a pack set, reading its league and decoding its
+//!   sheets;
 //! - [`schemas`]: generated Draft 2020-12 schemas;
 //! - [`position`] and [`rating`]: roster slots and the rating ladder.
 
+pub mod chr;
 pub mod ext;
 pub mod finding;
 pub mod model;

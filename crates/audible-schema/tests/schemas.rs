@@ -1,14 +1,18 @@
 //! The committed Draft 2020-12 schemas: fresh against the spec, valid
 //! Draft 2020-12, and equivalent to the kit's runtime parser on generated
-//! patches and single mutations of them (every disagreement must be one
-//! of the kit's listed shape gaps).
+//! patches and single mutations of them. The one disagreement allowed is
+//! the kit's documented integral-float gap: Draft 2020-12 counts `2.0` as
+//! an integer, while documents that disallow floats refuse it.
 
-use audible_schema::{model, schemas, spec};
+use audible_schema::{AudibleExt, AudibleSettings, model, schemas, spec};
+use kit_diag::SourceMap;
 use kit_pack::compose::{DocWire, diff_doc, doc_patch_to_wire, encode_doc, parse_doc_patch};
-use kit_pack::error::ErrorClass;
+use kit_pack::error::PatchErrorKind;
+use kit_pack::manifest::PackManifest;
 use kit_pack::num::FloatPolicy;
 use kit_pack::schema::{patch_schema, value_schema};
 use kit_pack::testkit::generate::{Gen, Rng};
+use kit_settings::Settings;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -28,6 +32,7 @@ fn committed_schemas_are_fresh_and_valid_draft_2020_12() {
         .filter(|n| n.ends_with(".schema.json"))
         .collect();
     let want: BTreeSet<String> = generated.iter().map(|(n, _)| n.clone()).collect();
+    assert_eq!(want.len(), generated.len(), "two schemas share a file name");
     assert_eq!(on_disk, want, "rerun gen-schemas");
     for (name, schema) in &generated {
         jsonschema::meta::validate(schema).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -120,7 +125,7 @@ fn mutate_json(v: &mut Value, rng: &mut Rng, depth: u32) {
 struct Tally {
     valid: usize,
     invalid: usize,
-    gaps: BTreeMap<String, usize>,
+    integral_floats: usize,
 }
 
 #[test]
@@ -172,17 +177,11 @@ fn runtime_parser_and_json_schema_agree() {
                     (Ok(_), true) => tally.valid += 1,
                     (Err(_), false) => tally.invalid += 1,
                     (Err(kind), true) => {
-                        assert_eq!(
-                            kind.class(),
-                            ErrorClass::ShapeGap,
+                        assert!(
+                            matches!(kind, PatchErrorKind::IntegralFloat),
                             "{name}: schema accepts, runtime refuses {kind:?}:\n{json}"
                         );
-                        let gap = format!("{kind:?}")
-                            .split(['(', ' ', '{'])
-                            .next()
-                            .unwrap_or_default()
-                            .to_owned();
-                        *tally.gaps.entry(gap).or_default() += 1;
+                        tally.integral_floats += 1;
                     }
                     (Ok(_), false) => {
                         let err = validators[name]
@@ -242,4 +241,62 @@ fn generated_and_sandbox_documents_validate_against_their_value_schemas() {
             .collect();
         assert!(errors.is_empty(), "{file}: {errors:?}");
     }
+}
+
+fn committed(name: &str) -> jsonschema::Validator {
+    let text = std::fs::read_to_string(repo().join(schemas::DIR).join(name)).expect("reads");
+    jsonschema::draft202012::new(&serde_json::from_str(&text).expect("json")).expect("compiles")
+}
+
+/// `mod.json`: the committed schema accepts what the kit's manifest decoder
+/// accepts (the sandbox's own file and an overlay's) and refuses what it
+/// refuses, an unknown member of Audible's block included.
+#[test]
+fn the_manifest_schema_agrees_with_the_decoder() {
+    let schema = committed(schemas::MANIFEST);
+    let decodes = |v: &Value| {
+        let mut sources = SourceMap::new();
+        let text = serde_json::to_vec(v).expect("json");
+        let (file, node) = sources.parse("mem", "mod.json", text).expect("parses");
+        PackManifest::<AudibleExt>::from_node(file, &node).is_ok()
+    };
+    let sandbox: Value = serde_json::from_str(
+        &std::fs::read_to_string(repo().join("packs/sandbox/mod.json")).expect("reads"),
+    )
+    .expect("json");
+    let overlay = json!({"schema_version": 1, "id": "art", "name": "Art", "version": "0.1.0", "kind": "overlay", "game": {"audible": {}}});
+    let mut unknown = overlay.clone();
+    unknown["game"]["audible"]["start_week"] = json!(3);
+    let mut bad_kind = overlay.clone();
+    bad_kind["kind"] = json!("addon");
+    for (v, ok) in [
+        (sandbox, true),
+        (overlay, true),
+        (unknown, false),
+        (bad_kind, false),
+    ] {
+        assert_eq!(decodes(&v), ok, "decoder: {v}");
+        assert_eq!(schema.is_valid(&v), ok, "schema: {v}");
+    }
+}
+
+/// `settings.json`: the committed schema accepts the default file and
+/// refuses an unknown member of Audible's block, as the strict decoder does.
+#[test]
+fn the_settings_schema_agrees_with_the_decoder() {
+    let schema = committed(schemas::SETTINGS);
+    let default = serde_json::to_value(Settings::<AudibleSettings>::default()).expect("json");
+    let mut unknown = default.clone();
+    unknown["game"] = json!({"volume": 80});
+    let mut stale = default.clone();
+    stale["format_version"] = json!(0);
+    for (v, ok) in [(default, true), (unknown, false)] {
+        let decodes = serde_json::from_value::<Settings<AudibleSettings>>(v.clone()).is_ok();
+        assert_eq!(decodes, ok, "decoder: {v}");
+        assert_eq!(schema.is_valid(&v), ok, "schema: {v}");
+    }
+    assert!(
+        !schema.is_valid(&stale),
+        "only the current version: {stale}"
+    );
 }

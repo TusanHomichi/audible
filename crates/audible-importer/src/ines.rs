@@ -4,6 +4,15 @@
 //! sizes, the mapper, the battery flag and the trainer flag. The header
 //! itself is never part of the cartridge identity (dumps differ in it);
 //! [`crate::cartridge`] hashes the headerless image.
+//!
+//! The dialect is told apart as the iNES format's documentation says:
+//! byte 7 bits 2-3 `10` mark NES 2.0; `00` with bytes 12-15 zero is plain
+//! iNES; anything else is an archaic header whose bytes 7-15 are not flags
+//! (older dumps fill them with a dumper's tag such as `DiskDude!`), so only
+//! bytes 4-6 are read. A tag that happens to carry the NES 2.0 mark reads
+//! as NES 2.0: it then names its true layout or one the cartridge checks
+//! refuse, never a payload sliced at the wrong place, since the file's
+//! length must match the header exactly.
 
 use std::fmt;
 
@@ -21,8 +30,11 @@ const MAGIC: [u8; 4] = *b"NES\x1A";
 /// Which header dialect a file uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
-    /// Plain iNES.
+    /// Plain iNES: byte 7 bits 2-3 are `00` and bytes 12-15 are zero.
     Ines1,
+    /// iNES whose bytes 7-15 are not flags (a dumper's tag): only bytes
+    /// 4-6 are read, so the mapper is byte 6's high nibble alone.
+    Archaic,
     /// NES 2.0 (byte 7 bits 2-3 are `10`).
     Nes2,
 }
@@ -88,13 +100,14 @@ impl Header {
         if h[..4] != MAGIC {
             return Err(HeaderError::Magic);
         }
-        let format = if h[7] & 0x0C == 0x08 {
-            Format::Nes2
-        } else {
-            Format::Ines1
+        let format = match h[7] & 0x0C {
+            0x08 => Format::Nes2,
+            0x00 if h[12..] == [0; 4] => Format::Ines1,
+            _ => Format::Archaic,
         };
         let mapper_low = u16::from(h[6] >> 4) | u16::from(h[7] & 0xF0);
         let (prg_units, chr_units, mapper) = match format {
+            Format::Archaic => (usize::from(h[4]), usize::from(h[5]), u16::from(h[6] >> 4)),
             Format::Ines1 => (usize::from(h[4]), usize::from(h[5]), mapper_low),
             Format::Nes2 => {
                 let (prg_msb, chr_msb) = (h[9] & 0x0F, h[9] >> 4);
@@ -184,6 +197,24 @@ mod tests {
         assert!(h.battery && h.trainer);
         bytes[9] = 0x0F;
         assert_eq!(Header::parse(&bytes), Err(HeaderError::ExponentSize));
+    }
+
+    #[test]
+    fn tagged_bytes_7_to_15_are_not_flags() {
+        let mut tagged = ines1(16, 16, 0x42, 0);
+        tagged[7..].copy_from_slice(b"DiskDude!");
+        let h = Header::parse(&tagged).expect("parses");
+        assert_eq!((h.format, h.mapper), (Format::Archaic, 4));
+        assert!(h.battery && !h.trainer);
+        assert_eq!((h.prg_units, h.chr_units), (16, 16));
+        // Junk in bytes 12-15 alone also voids byte 7's mapper bits.
+        let mut late = ines1(16, 16, 0x42, 0x40);
+        late[12..].copy_from_slice(b"ude!");
+        assert_eq!(Header::parse(&late).expect("parses").mapper, 4);
+        // A clean header's byte 7 still counts: this one names mapper 68.
+        let clean = ines1(16, 16, 0x42, 0x40);
+        let h = Header::parse(&clean).expect("parses");
+        assert_eq!((h.format, h.mapper), (Format::Ines1, 0x44));
     }
 
     #[test]

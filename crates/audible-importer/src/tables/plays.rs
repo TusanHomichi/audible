@@ -89,13 +89,11 @@ fn pools(prg: &[u8]) -> Result<(Pool, Pool), LayoutError> {
     let r = Reader::new(prg, "offensive script pool");
     let mut offense = BTreeMap::new();
     // The offensive pool is read as a dense array ending at the first
-    // unused entry.
+    // unused entry, which must be unused throughout like any other.
     for id in 0..OFFENSE_POOL_CAPACITY {
-        let at = OFFENSE_POOL + POOL_ENTRY * id;
-        if r.word(at)? == UNUSED {
+        let Some(words) = script_entry(&r, OFFENSE_POOL + POOL_ENTRY * id)? else {
             break;
-        }
-        let words = script_entry(&r, at)?.ok_or_else(|| r.fail(at, Problem::PartialScript))?;
+        };
         offense.insert(
             u16::try_from(id).expect("small"),
             ScriptEntry {
@@ -312,6 +310,39 @@ mod tests {
         assert_eq!(books[0], [5, 2, 0, 7, 6, 1, 3, 4]);
         prg[PLAYBOOKS + 1] = 0x08;
         assert!(decode_playbooks(&prg).is_err(), "option 8 does not exist");
+    }
+
+    /// An image holding `used` offensive entries, an all-unused terminator
+    /// and an empty defensive pool.
+    fn pool_image(used: usize) -> Vec<u8> {
+        let mut prg = vec![0xFF; DEFENSE_POOL + POOL_ENTRY * DEFENSE_POOL_IDS];
+        for id in 0..used {
+            let at = OFFENSE_POOL + POOL_ENTRY * id;
+            for k in 0..11u16 {
+                let word = 0xA000 + 2 * k;
+                prg[at + 2 * usize::from(k)..][..2].copy_from_slice(&word.to_le_bytes());
+            }
+        }
+        prg
+    }
+
+    #[test]
+    fn the_offensive_terminator_is_unused_throughout() {
+        let (offense, defense) = pools(&pool_image(2)).expect("two entries, then the end");
+        assert_eq!(offense.len(), 2);
+        assert!(defense.is_empty());
+        let mut prg = pool_image(2);
+        let end = OFFENSE_POOL + POOL_ENTRY * 2;
+        prg[end + 20..end + 22].copy_from_slice(&0xA000u16.to_le_bytes());
+        assert_eq!(
+            pools(&prg),
+            Err(LayoutError::new(
+                "offensive script pool",
+                end,
+                Problem::PartialScript
+            )),
+            "a terminator whose last word is in use"
+        );
     }
 
     #[test]

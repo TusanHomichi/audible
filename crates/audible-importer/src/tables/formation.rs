@@ -21,7 +21,10 @@ const MAX_CHAIN: usize = 4 + TEAM_COUNT * 4 + 2 * 3 + 2;
 pub(crate) fn decode(prg: &[u8]) -> Result<Vec<BaseFormation>, LayoutError> {
     let r = Reader::new(prg, "base formation code");
     let fail = |at| r.fail(at, Problem::Code { expected: SHAPE });
-    let code = r.bytes(FORMATION_CODE, MAX_CHAIN.min(prg.len() - FORMATION_CODE))?;
+    // A chain may end before `MAX_CHAIN` bytes; an image too short to hold
+    // the site at all is refused by `bytes`, not underflowed.
+    let available = prg.len().saturating_sub(FORMATION_CODE);
+    let code = r.bytes(FORMATION_CODE, MAX_CHAIN.min(available))?;
     let at = |i: usize| FORMATION_CODE + i;
     if code.len() < 6 || code[0] != op::LDY_IMM || code[2..4] != [op::LDA_ZP, FORMATION_TEAM_ZP] {
         return Err(fail(at(0)));
@@ -156,6 +159,16 @@ mod tests {
         let mut other_result = good;
         other_result[11] = 0x41;
         assert!(decode(&image(&other_result)).is_err());
+    }
+
+    #[test]
+    fn short_images_fail_closed() {
+        for len in [0, FORMATION_CODE - 1, FORMATION_CODE, FORMATION_CODE + 3] {
+            let prg = vec![0xFF; len];
+            let err = decode(&prg).expect_err("no chain fits");
+            assert_eq!(err.table, "base formation code", "{len} bytes");
+        }
+        assert_eq!(decode(&[]).expect_err("empty").problem, Problem::OutOfImage);
     }
 
     #[test]

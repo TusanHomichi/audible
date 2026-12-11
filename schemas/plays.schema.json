@@ -90,6 +90,7 @@
             },
             "name": {
               "maxLength": 15,
+              "pattern": "^[ 0-9;A-Z]*$",
               "type": "string"
             }
           },

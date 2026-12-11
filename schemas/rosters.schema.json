@@ -64,6 +64,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -93,6 +94,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -280,6 +282,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -309,6 +312,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -496,6 +500,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -525,6 +530,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -676,6 +682,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -705,6 +712,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -856,6 +864,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -885,6 +894,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -1036,6 +1046,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -1065,6 +1076,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -1216,6 +1228,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -1245,6 +1258,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -1396,6 +1410,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -1425,6 +1440,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -1576,6 +1592,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -1605,6 +1622,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -1756,6 +1774,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -1785,6 +1804,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -1936,6 +1956,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -1965,6 +1986,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -2116,6 +2138,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -2145,6 +2168,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -2276,6 +2300,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -2305,6 +2330,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -2390,6 +2416,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -2419,6 +2446,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -2504,6 +2532,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -2533,6 +2562,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -2618,6 +2648,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -2647,6 +2678,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -2732,6 +2764,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -2761,6 +2794,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -2846,6 +2880,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -2875,6 +2910,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -3014,6 +3050,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -3043,6 +3080,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -3182,6 +3220,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -3211,6 +3250,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -3350,6 +3390,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -3379,6 +3420,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -3518,6 +3560,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -3547,6 +3590,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -3686,6 +3730,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -3715,6 +3760,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -3854,6 +3900,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -3883,6 +3930,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -4022,6 +4070,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -4051,6 +4100,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -4190,6 +4240,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -4219,6 +4270,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -4358,6 +4410,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -4387,6 +4440,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -4526,6 +4580,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -4555,6 +4610,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -4714,6 +4770,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -4763,6 +4820,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {
@@ -4876,6 +4934,7 @@
           },
           "first_name": {
             "maxLength": 16,
+            "pattern": "^[ .a-z]*$",
             "type": "string"
           },
           "hitting_power": {
@@ -4925,6 +4984,7 @@
           },
           "last_name": {
             "maxLength": 16,
+            "pattern": "^[ .A-Z]*$",
             "type": "string"
           },
           "max_speed": {

@@ -9,10 +9,13 @@ CLAUDE.local.md
 # Cargo build output.
 /target
 
-# User-supplied ROMs and locally extracted base packs (never commit).
+# User-supplied ROMs and locally extracted base packs (never commit),
+# including an import's staging directory left by an interrupted run.
 *.nes
+*.NES
 /roms/
 /packs/base/
+.audible-import-*/
 
 # Local user settings and saves.
 settings.json

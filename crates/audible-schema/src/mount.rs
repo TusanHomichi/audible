@@ -1,5 +1,7 @@
-//! Mounting a pack set through the kit and reading its league.
+//! Mounting a pack set through the kit, reading its league and decoding
+//! its CHR sheets.
 
+use crate::chr;
 use crate::ext::{AudibleExt, CHR_BANKS, CHR_DIR, chr_sheet};
 use crate::finding::Finding;
 use crate::model::{self, League};
@@ -59,27 +61,33 @@ pub fn open_dir(
     open_pack(Arc::new(DirectorySource::new(path)), sources)
 }
 
-/// The root's CHR sheets: all 16 present, nothing else under `chr/`.
+/// The CHR sheets: all 16 present, nothing else under `chr/`, and each
+/// one, read from the pack that supplies it (the root or the last overlay
+/// replacing it), decoding to a bank.
 fn chr_findings(content: &Content) -> Vec<Finding> {
     let mut out = Vec::new();
+    let finding = |message: String| Finding::new(CHR_DIR, JsonPointer::root(), message);
     let want: Vec<String> = (0..CHR_BANKS).map(chr_sheet).collect();
     for sheet in &want {
-        let present = RelPath::parse(sheet).is_ok_and(|p| content.assets.contains_key(&p));
-        if !present {
-            out.push(Finding::new(
-                CHR_DIR,
-                JsonPointer::root(),
-                format!("{sheet} is missing"),
-            ));
+        let Some(asset) = RelPath::parse(sheet).ok().and_then(|p| content.asset(&p)) else {
+            out.push(finding(format!("{sheet} is missing")));
+            continue;
+        };
+        let supplied = format!("{sheet} (`{}` in pack `{}`)", asset.file, asset.pack);
+        match asset.read() {
+            Ok(bytes) => {
+                if let Err(e) = chr::decode_sheet(&bytes) {
+                    out.push(finding(format!("{supplied} is not a CHR sheet: {e}")));
+                }
+            }
+            Err(e) => out.push(finding(format!("{supplied} cannot be read: {e}"))),
         }
     }
     for path in content.assets.keys() {
         if path.strip_dir(CHR_DIR).is_some() && !want.iter().any(|w| w == path.as_str()) {
-            out.push(Finding::new(
-                CHR_DIR,
-                JsonPointer::root(),
-                format!("{path} is not a CHR sheet (bank_00.png..bank_15.png)"),
-            ));
+            out.push(finding(format!(
+                "{path} is not a CHR sheet (bank_00.png..bank_15.png)"
+            )));
         }
     }
     out

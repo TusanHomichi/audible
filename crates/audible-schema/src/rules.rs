@@ -1,22 +1,25 @@
 //! Post-merge rules the kit's type model cannot express, run on the
-//! composed league after every pack applied.
+//! composed league after every pack applied. The counts below are the
+//! league's shape; the type model ([`crate::spec`]) holds every table to
+//! them, and the name and play-name character sets too.
 //!
-//! Each one keeps a pack encodable in the cartridge's layout:
+//! Each rule keeps a pack encodable in the cartridge's layout, or playable:
 //!
-//! - fixed counts (28 teams, 30 slots, 8x8 menu, 2x30 all-stars, 17 weeks);
-//! - player names: the first/last split is stored by letter case, so each
-//!   part has its own charset; at most 16 characters together; and one
-//!   heap of 10,550 bytes holds every name plus a jersey byte per player
-//!   (a kit budget sums one field of a top-level table);
-//! - menu play names in the play-name charset;
-//! - at most 14 games a week, and no team plays itself;
+//! - player names: the first/last split is stored by letter case, so a
+//!   last name starts with a capital; at most 16 characters together; and
+//!   one heap of 10,550 bytes holds every name plus a jersey byte per
+//!   player (a kit budget cannot reach strings through slot-typed rows);
+//! - menu play names end without a space (the cartridge pads them with
+//!   spaces);
+//! - no team plays itself or plays twice in one week;
 //! - an all-star entry names a slot of its own position class;
 //! - script ids fit the byte that stores them.
 
 use crate::finding::Finding;
-use crate::model::{self, League};
-use crate::position::{PositionClass, SLOT_LABELS, SLOTS};
+use crate::model::{self, Game, League};
+use crate::position::{PositionClass, SLOT_LABELS};
 use kit_diag::JsonPointer;
+use std::collections::BTreeMap;
 
 /// Teams in a league.
 pub const TEAM_COUNT: usize = 28;
@@ -41,39 +44,12 @@ fn at<I: ToString>(tokens: impl IntoIterator<Item = I>) -> JsonPointer {
     JsonPointer::from_tokens(tokens.into_iter().map(|t| t.to_string()))
 }
 
-fn count(
-    out: &mut Vec<Finding>,
-    file: &'static str,
-    pointer: JsonPointer,
-    what: &str,
-    want: usize,
-    found: usize,
-) {
-    if want != found {
-        out.push(Finding::new(
-            file,
-            pointer,
-            format!("{what}: exactly {want} expected, found {found}"),
-        ));
-    }
-}
-
-/// Whether `first` and `last` can be stored with the split recoverable.
+/// Whether `first` and `last` (each already in its character set) can be
+/// stored with the split recoverable.
 fn name_problem(first: &str, last: &str) -> Option<String> {
-    let first_ok = first
-        .bytes()
-        .all(|b| b.is_ascii_lowercase() || b == b' ' || b == b'.');
-    if !first_ok {
+    if !last.bytes().next().is_some_and(|b| b.is_ascii_uppercase()) {
         return Some(format!(
-            "first_name {first:?} may hold only a-z, space and '.' (case marks the split)"
-        ));
-    }
-    let mut last_bytes = last.bytes();
-    let head_ok = last_bytes.next().is_some_and(|b| b.is_ascii_uppercase());
-    let tail_ok = last_bytes.all(|b| b.is_ascii_uppercase() || b == b' ' || b == b'.');
-    if !(head_ok && tail_ok) {
-        return Some(format!(
-            "last_name {last:?} must start with A-Z and hold only A-Z, space and '.'"
+            "last_name {last:?} must start with A-Z (the first capital starts it)"
         ));
     }
     let chars = first.len() + last.len();
@@ -113,39 +89,20 @@ fn names(league: &League, out: &mut Vec<Finding>) {
     }
 }
 
-fn play_name_ok(name: &str) -> bool {
-    !name.ends_with(' ')
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b' ' || b == b';')
-}
-
 fn plays(league: &League, out: &mut Vec<Finding>) {
-    let menu = &league.plays.menu;
-    count(
-        out,
-        model::PLAYS,
-        at(["menu"]),
-        "menu slots",
-        MENU_SLOTS,
-        menu.len(),
-    );
-    for (slot, options) in menu.iter().enumerate() {
-        count(
-            out,
-            model::PLAYS,
-            at(["menu".to_string(), slot.to_string()]),
-            "options per menu slot",
-            MENU_OPTIONS,
-            options.len(),
-        );
+    for (slot, options) in league.plays.menu.iter().enumerate() {
         for (option, play) in options.iter().enumerate() {
-            if !play_name_ok(&play.name) {
+            if play.name.ends_with(' ') {
                 out.push(Finding::new(
                     model::PLAYS,
-                    at(["menu".to_string(), slot.to_string(), option.to_string(), "name".into()]),
+                    at([
+                        "menu".to_string(),
+                        slot.to_string(),
+                        option.to_string(),
+                        "name".into(),
+                    ]),
                     format!(
-                        "play name {:?} may hold only A-Z, 0-9, space and ';', and no trailing space",
+                        "play name {:?} ends with a space, which the cartridge's padding drops",
                         play.name
                     ),
                 ));
@@ -167,23 +124,7 @@ fn plays(league: &League, out: &mut Vec<Finding>) {
 }
 
 fn all_stars(league: &League, out: &mut Vec<Finding>) {
-    count(
-        out,
-        model::ALL_STARS,
-        JsonPointer::root(),
-        "conferences",
-        CONFERENCES,
-        league.all_stars.len(),
-    );
     for (c, picks) in league.all_stars.iter().enumerate() {
-        count(
-            out,
-            model::ALL_STARS,
-            at([c]),
-            "all-star entries",
-            SLOTS,
-            picks.len(),
-        );
         for (k, pick) in picks.iter().enumerate() {
             let own = PositionClass::of_slot(k);
             let named = PositionClass::of_slot(usize::from(pick.slot));
@@ -202,64 +143,11 @@ fn all_stars(league: &League, out: &mut Vec<Finding>) {
     }
 }
 
-/// Every rule, over a composed league.
-#[must_use]
-pub fn check(league: &League) -> Vec<Finding> {
-    let mut out = Vec::new();
-    count(
-        &mut out,
-        model::TEAMS,
-        JsonPointer::root(),
-        "teams",
-        TEAM_COUNT,
-        league.teams.len(),
-    );
-    count(
-        &mut out,
-        model::ROSTERS,
-        JsonPointer::root(),
-        "team rosters",
-        TEAM_COUNT,
-        league.rosters.len(),
-    );
-    count(
-        &mut out,
-        model::PLAYBOOKS,
-        JsonPointer::root(),
-        "playbooks",
-        TEAM_COUNT,
-        league.playbooks.len(),
-    );
-    count(
-        &mut out,
-        model::SCHEDULE,
-        JsonPointer::root(),
-        "weeks",
-        WEEKS,
-        league.schedule.len(),
-    );
-    count(
-        &mut out,
-        model::SEASON,
-        at(["computer_boost"]),
-        "computer boost weeks",
-        WEEKS,
-        league.season.computer_boost.len(),
-    );
-    names(league, &mut out);
-    plays(league, &mut out);
-    all_stars(league, &mut out);
-    for (w, games) in league.schedule.iter().enumerate() {
-        if games.len() > MAX_GAMES_PER_WEEK {
-            out.push(Finding::new(
-                model::SCHEDULE,
-                at([w]),
-                format!(
-                    "a week holds at most {MAX_GAMES_PER_WEEK} games, found {}",
-                    games.len()
-                ),
-            ));
-        }
+/// No team plays itself, and none plays twice in one week: each repeat
+/// is reported at its slot, naming the game it repeats.
+fn schedule(weeks: &[Vec<Game>], out: &mut Vec<Finding>) {
+    for (w, games) in weeks.iter().enumerate() {
+        let mut first: BTreeMap<u8, usize> = BTreeMap::new();
         for (g, game) in games.iter().enumerate() {
             if game.away == game.home {
                 out.push(Finding::new(
@@ -267,9 +155,30 @@ pub fn check(league: &League) -> Vec<Finding> {
                     at([w, g]),
                     format!("team {} plays itself", game.away),
                 ));
+                continue;
+            }
+            for (side, team) in [("away", game.away), ("home", game.home)] {
+                if let Some(earlier) = first.insert(team, g) {
+                    first.insert(team, earlier);
+                    out.push(Finding::new(
+                        model::SCHEDULE,
+                        at([w.to_string(), g.to_string(), side.into()]),
+                        format!("team {team} already plays game {earlier} of week {w}"),
+                    ));
+                }
             }
         }
     }
+}
+
+/// Every rule, over a composed league.
+#[must_use]
+pub fn check(league: &League) -> Vec<Finding> {
+    let mut out = Vec::new();
+    names(league, &mut out);
+    plays(league, &mut out);
+    all_stars(league, &mut out);
+    schedule(&league.schedule, &mut out);
     out
 }
 
@@ -282,14 +191,15 @@ mod tests {
         assert_eq!(name_problem("ada", "QUILL"), None);
         assert_eq!(name_problem("", "QUILL"), None);
         assert_eq!(name_problem("j. r.", "OX ."), None);
-        assert!(name_problem("Ada", "QUILL").is_some(), "capital in first");
-        assert!(name_problem("ada", "Quill").is_some(), "lowercase in last");
         assert!(name_problem("ada", "").is_some(), "empty last");
         assert!(
             name_problem("ada", " QUILL").is_some(),
             "last starts with a space"
         );
-        assert!(name_problem("ada", "QU-ILL").is_some(), "charset");
+        assert!(
+            name_problem("ada", ".QUILL").is_some(),
+            "last starts with a dot"
+        );
         assert!(
             name_problem("abcdefgh", "ABCDEFGH").is_none(),
             "16 is the limit"
@@ -300,11 +210,45 @@ mod tests {
         );
     }
 
+    fn week(games: &[(u8, u8)]) -> Vec<Finding> {
+        let week = games
+            .iter()
+            .map(|&(away, home)| Game { away, home })
+            .collect();
+        let mut out = Vec::new();
+        schedule(&[week], &mut out);
+        out
+    }
+
     #[test]
-    fn play_names_use_the_play_charset() {
-        assert!(play_name_ok("SLOT 3;X"));
-        assert!(!play_name_ok("SLOT "));
-        assert!(!play_name_ok("slot"));
-        assert!(!play_name_ok("SLOT-3"));
+    fn a_team_plays_once_a_week() {
+        assert!(week(&[(0, 1), (2, 3), (4, 5)]).is_empty());
+        let shown = |games: &[(u8, u8)]| -> Vec<String> {
+            week(games).iter().map(ToString::to_string).collect()
+        };
+        assert_eq!(
+            shown(&[(0, 1), (0, 2)]),
+            ["schedule.json#/0/1/away: team 0 already plays game 0 of week 0"],
+            "away twice"
+        );
+        assert_eq!(
+            shown(&[(1, 0), (2, 0)]),
+            ["schedule.json#/0/1/home: team 0 already plays game 0 of week 0"],
+            "home twice"
+        );
+        assert_eq!(
+            shown(&[(3, 0), (2, 4), (0, 5)]),
+            ["schedule.json#/0/2/away: team 0 already plays game 0 of week 0"],
+            "home, then away in another game"
+        );
+        assert_eq!(
+            shown(&[(0, 1), (1, 0)]).len(),
+            2,
+            "a rematch the same week repeats both teams"
+        );
+        assert_eq!(
+            shown(&[(4, 4)]),
+            ["schedule.json#/0/0: team 4 plays itself"]
+        );
     }
 }

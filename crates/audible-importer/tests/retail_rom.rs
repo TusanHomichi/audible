@@ -7,7 +7,8 @@ mod common;
 
 use audible_importer::cartridge::{Cartridge, RETAIL_US};
 use audible_importer::pack::{self, Manifest};
-use audible_importer::{chr, decode, encode, import};
+use audible_importer::{decode, encode, import};
+use audible_schema::chr;
 use audible_schema::ext::PRESENTATION;
 use audible_schema::model::{self, Game};
 use common::{json_file, mount_dirs, overlay};
@@ -85,7 +86,7 @@ fn the_base_pack_mounts_and_composes_overlays() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let base = tmp.path().join("base");
     let files = pack::files(&Manifest::base(), &import.league, &import.chr).expect("files");
-    pack::write(&base, &files).expect("writes");
+    pack::write_verified(&base, &files, &import.league).expect("writes and checks");
     let mounted = mount_dirs(&[&base]).expect("mounts");
     assert_eq!(mounted.league, import.league);
     assert_eq!(
