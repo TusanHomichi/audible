@@ -20,9 +20,9 @@ name = "audible"
 audible-schema = { path = "crates/audible-schema" }
 # reborn-kit is pinned by commit: Renovate moves `rev` (and Cargo.lock) with
 # the kit's main branch, and crane vendors it offline from the lockfile.
-kit-diag = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "c1b1048762c9137ab740478d23d51b2e592a53e6" }
-kit-pack = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "c1b1048762c9137ab740478d23d51b2e592a53e6" }
-kit-settings = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "c1b1048762c9137ab740478d23d51b2e592a53e6" }
+kit-diag = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "c39ee154fed37e8572f4aa7732c4cadeab74d501" }
+kit-pack = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "c39ee154fed37e8572f4aa7732c4cadeab74d501" }
+kit-settings = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "c39ee154fed37e8572f4aa7732c4cadeab74d501" }
 png = "0.18"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.151"

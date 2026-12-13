@@ -54,12 +54,16 @@ The kit's type model holds every table to its row count (28 teams, 30
 slots, 8 × 8 menu, 2 × 30 all-stars, 17 weeks of at most 14 games, …) and
 names to their character sets (lowercase first names, uppercase last names,
 the play-name set). A root error names its document. An overlay error
-names the patch file that supplied the value. Rules the kit
-cannot express yet run after composition in `audible_schema::rules`, each a
-candidate for a kit feature: the joint 10,550-byte name heap (a kit budget
-cannot reach strings through slot-typed roster rows), last names starting
-with a capital and the joint 16-character name limit, play names without a
-trailing space, all-star position classes, no team playing itself or twice
+names the patch file that supplied the value. The kit's joint byte budget
+counts both names and one jersey byte per roster slot across every
+position class. If the total exceeds 10,550 bytes, the diagnostic names
+the root or overlay responsible for the excess. An unmounted, edited
+league reports its largest contributors instead.
+
+The remaining rules run after composition in `audible_schema::rules`.
+They check the initial capital of a last name and the 16-character limit
+for the two names together, play names without a trailing space,
+all-star position classes, no team playing itself or twice
 in one week, and one-byte script ids. They report the composed document and
 pointer they read; moving them onto the kit's own rule hook, which blames
 the overlay that wrote the value, is later work.

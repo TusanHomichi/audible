@@ -4,19 +4,21 @@
 //! Each type mirrors one record in [`crate::model`]; the kit enforces the
 //! per-value limits (integer ranges, the rating ladder, string lengths and
 //! character sets, closed enums, read-only fields, slot-typed rows) and,
-//! after every pack applies, typed references and every table's row count;
+//! after composition, typed references, row counts and the name heap.
 //! [`crate::rules`] holds the ones it cannot express.
 
 use crate::model::{self, BaseFormation, OffensePreference};
 use crate::position::{PositionClass, SLOTS};
 use crate::rating::LADDER;
-use crate::rules::{CONFERENCES, MAX_GAMES_PER_WEEK, MENU_OPTIONS, MENU_SLOTS, TEAM_COUNT, WEEKS};
+use crate::rules::{
+    CONFERENCES, MAX_GAMES_PER_WEEK, MENU_OPTIONS, MENU_SLOTS, NAME_HEAP_BYTES, TEAM_COUNT, WEEKS,
+};
 use kit_pack::content::ContentSpec;
 use kit_pack::key::KeyTy;
 use kit_pack::num::FloatPolicy;
 use kit_pack::ty::{
-    Charset, DocSpec, Encoding, FieldDef, Layout, Order, PackSpec, Rows, SlotClass, StructTy,
-    TableSpec, Ty,
+    Budget, BudgetPart, Charset, DocSpec, Encoding, Extras, FieldDef, Layout, Order, PackSpec,
+    Rows, SlotClass, StructTy, TableSpec, Ty,
 };
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
@@ -285,6 +287,7 @@ fn doc(root: Ty) -> DocSpec {
         root,
         floats: FloatPolicy::Disallow,
         layout: Layout::File,
+        extras: Extras::Refuse,
     }
 }
 
@@ -338,10 +341,16 @@ pub fn pack_spec() -> PackSpec {
             .into_iter()
             .map(|(file, root)| (model::doc_name(file).to_owned(), doc(root)))
             .collect::<BTreeMap<_, _>>(),
-        // The joint name heap sums first and last names of every roster
-        // slot, but a kit budget cannot reach strings through slot-typed
-        // rows (`Rows::BySlot`): see `rules`.
-        budgets: Vec::new(),
+        // A jersey byte precedes the two concatenated names. Both fields
+        // are required, so charge it once even when the first is empty.
+        budgets: vec![Budget {
+            name: "player names".into(),
+            max_bytes: NAME_HEAP_BYTES as u64,
+            parts: vec![
+                BudgetPart::field("rosters", "first_name", 1),
+                BudgetPart::field("rosters", "last_name", 0),
+            ],
+        }],
     }
 }
 

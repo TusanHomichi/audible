@@ -101,15 +101,18 @@ fn read_chr(content: &Content, out: &mut Vec<Finding>) -> Vec<u8> {
 /// Every document that does not decode, and every rule a composed
 /// document breaks.
 pub fn read_league(content: &Content) -> Result<League, Vec<Finding>> {
-    decoded(content).map(|(league, _)| league)
+    decoded(content, rules::check).map(|(league, _)| league)
 }
 
-fn decoded(content: &Content) -> Result<(League, Vec<u8>), Vec<Finding>> {
+fn decoded(
+    content: &Content,
+    validate: fn(&League) -> Vec<Finding>,
+) -> Result<(League, Vec<u8>), Vec<Finding>> {
     let league = League::from_docs(|file| match content.value(model::doc_name(file)) {
         Some(DocWire::File(v)) => Some(v),
         _ => None,
     })?;
-    let mut findings = rules::check(&league);
+    let mut findings = validate(&league);
     let chr = read_chr(content, &mut findings);
     if findings.is_empty() {
         Ok((league, chr))
@@ -131,7 +134,7 @@ pub fn load(
 ) -> Result<Mounted, MountError> {
     let content =
         kit_pack::load(&spec::content_spec(), packs, options, sources).map_err(MountError::Kit)?;
-    let (league, chr) = decoded(&content).map_err(MountError::League)?;
+    let (league, chr) = decoded(&content, rules::after_budget).map_err(MountError::League)?;
     Ok(Mounted {
         content,
         league,
