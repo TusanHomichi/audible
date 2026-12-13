@@ -17,7 +17,7 @@ milestone roadmap:
 
 - `audible-schema` — the pack documents, their `reborn-kit` type model, rules and generated [schemas](schemas).
 - `audible-importer` — pure-Rust US NES ROM verifier and base-pack extractor.
-- `audible-core` *(M2)* — Bevy-free deterministic 60Hz simulation verified against an out-of-tree NES oracle.
+- `audible-core` *(M2, in progress)* — [controller sampling and four-choice menu navigation](docs/ARCHITECTURE.md#4-core-simulation-m2) in dependency-free Rust.
 - `audible-client` *(M3)* — Bevy native frontend integrated with the shared launcher/settings/mod shell.
 
 ## Import your cartridge

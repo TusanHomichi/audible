@@ -23,7 +23,7 @@
 
 - **M0 — Repository & Clean-Room Scaffold** *(done)*: workspace layout, Nix flake + CI workflows, documentation, and placeholder `audible-schema` crate.
 - **M1 — `audible-schema` & `audible-importer`** *(current; [packs](#3-packs-m1))*: US NES ROM verification, MMC3/PRG/CHR decoding, full base-pack extraction (`packs/base/` locally, `packs/sandbox/` original MIT content in repo), and `reborn-kit` table specs + schema generation.
-- **M2 — `audible-core` Simulation & NES Oracle Parity**: Bevy-free 60Hz play/season simulation cross-checked against an out-of-tree dev-only NES emulator oracle.
+- **M2 — `audible-core` Simulation & NES Oracle Parity** *(in progress; [core simulation](#4-core-simulation-m2))*: Bevy-free 60Hz play/season simulation cross-checked against an out-of-tree dev-only NES emulator oracle.
 - **M3 — `audible-client` Bevy Frontend**: native rendering, audio, input, settings, and mod manager using the shared Bevy shell.
 
 ---
@@ -111,3 +111,40 @@ Renovate moves the three together (`renovate.json`); crane vendors the
 pinned commit with `builtins.fetchGit`, so `nix flake check` needs no hash
 and builds offline once evaluated; `deny.toml` allows that one git source
 beside crates.io and permissive licences only.
+
+---
+
+## 4. Core Simulation (M2)
+
+[`audible-core`](../crates/audible-core/src/lib.rs) has no dependencies.
+It models Player 1 input and the first four-choice cursor. The caller
+supplies poll timing and menu entry. Destination screens, Player 2 and
+video timing remain outside this model.
+
+### Sampling
+
+`Pad` stores A in bit 7 and Right in bit 0. Convert a host mask with A in
+bit 0 using `Pad::from_lsb_bits`. Call `PadClock::step` once per host frame.
+On a poll, the clock advances one tick and the rising edges are the held
+buttons absent at the previous poll. A stall freezes the eight-bit tick,
+held buttons and edges. A complete press or release between polls is lost.
+
+In local black-box checks, count a host frame with one or more controller
+latches as one poll and a frame with no latches as a stall. Check the
+resulting tick, held mask and edges against work RAM at `$0030`, `$0035`
+and `$0038`. Multiple reads in one frame must not advance the cursor twice.
+
+### Menu navigation
+
+`FourChoiceCursor` moves when Up or Down is held on entry. The first
+repeat comes 20 polled ticks later and the following ones every eight.
+Both directions share one timer. Switching directly from Up to Down
+continues the countdown. A poll without either clears it. Diagonals and
+other buttons leave vertical navigation active.
+
+A fresh A press selects the row **after** movement on that tick. Compare
+the row, countdown and sprite Y against `$00E1`, `$00E6` and `$0200` on
+the same frame. The Y coordinate is `0x50 + 0x10 × row` until selection,
+then `0xF0`. After exit, reset the cursor before stepping it again.
+Opposing directions or pressed bits outside the held mask return a typed
+error without changing the cursor.

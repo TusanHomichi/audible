@@ -1,5 +1,6 @@
 [workspace]
 members = [
+  "crates/audible-core",
   "crates/audible-importer",
   "crates/audible-schema",
 ]
