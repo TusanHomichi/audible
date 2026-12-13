@@ -38,6 +38,15 @@ pub fn cartridge(league: &League, chr: &[u8]) -> Cartridge {
 /// Checks then loads the packs in `dirs` (root first), rendering any
 /// refusal with its locations.
 pub fn mount_dirs(dirs: &[&Path]) -> Result<mount::Mounted, String> {
+    mount(dirs, true)
+}
+
+/// Exercise the client's load path with fresh sources and no earlier check.
+pub fn load_dirs(dirs: &[&Path]) -> Result<mount::Mounted, String> {
+    mount(dirs, false)
+}
+
+fn mount(dirs: &[&Path], check: bool) -> Result<mount::Mounted, String> {
     let mut sources = SourceMap::new();
     let packs: Vec<_> = dirs
         .iter()
@@ -45,7 +54,10 @@ pub fn mount_dirs(dirs: &[&Path]) -> Result<mount::Mounted, String> {
         .collect::<Result<_, _>>()
         .map_err(|e| format!("{e:?}"))?;
     let refs: Vec<_> = packs.iter().collect();
-    mount::check(&refs, &LoadOptions::default(), &mut sources).map_err(|e| e.render(&sources))?;
+    if check {
+        mount::check(&refs, &LoadOptions::default(), &mut sources)
+            .map_err(|e| e.render(&sources))?;
+    }
     mount::load(&refs, &LoadOptions::default(), &mut sources).map_err(|e| e.render(&sources))
 }
 

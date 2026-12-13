@@ -47,6 +47,8 @@ pub struct Mounted {
     pub content: Content,
     /// The typed league, after every rule passed.
     pub league: League,
+    /// The decoded character banks in order, including art replacements.
+    pub chr: Vec<u8>,
 }
 
 /// Opens the pack in directory `path`.
@@ -64,8 +66,8 @@ pub fn open_dir(
 /// The CHR sheets: all 16 present, nothing else under `chr/`, and each
 /// one, read from the pack that supplies it (the root or the last overlay
 /// replacing it), decoding to a bank.
-fn chr_findings(content: &Content) -> Vec<Finding> {
-    let mut out = Vec::new();
+fn read_chr(content: &Content, out: &mut Vec<Finding>) -> Vec<u8> {
+    let mut image = Vec::with_capacity(CHR_BANKS * chr::BANK);
     let finding = |message: String| Finding::new(CHR_DIR, JsonPointer::root(), message);
     let want: Vec<String> = (0..CHR_BANKS).map(chr_sheet).collect();
     for sheet in &want {
@@ -75,11 +77,10 @@ fn chr_findings(content: &Content) -> Vec<Finding> {
         };
         let supplied = format!("{sheet} (`{}` in pack `{}`)", asset.file, asset.pack);
         match asset.read() {
-            Ok(bytes) => {
-                if let Err(e) = chr::decode_sheet(&bytes) {
-                    out.push(finding(format!("{supplied} is not a CHR sheet: {e}")));
-                }
-            }
+            Ok(bytes) => match chr::decode_sheet(&bytes) {
+                Ok(bank) => image.extend_from_slice(&bank),
+                Err(e) => out.push(finding(format!("{supplied} is not a CHR sheet: {e}"))),
+            },
             Err(e) => out.push(finding(format!("{supplied} cannot be read: {e}"))),
         }
     }
@@ -90,7 +91,7 @@ fn chr_findings(content: &Content) -> Vec<Finding> {
             )));
         }
     }
-    out
+    image
 }
 
 /// Reads the league out of mounted `content` and runs every rule.
@@ -100,14 +101,18 @@ fn chr_findings(content: &Content) -> Vec<Finding> {
 /// Every document that does not decode, and every rule a composed
 /// document breaks.
 pub fn read_league(content: &Content) -> Result<League, Vec<Finding>> {
+    decoded(content).map(|(league, _)| league)
+}
+
+fn decoded(content: &Content) -> Result<(League, Vec<u8>), Vec<Finding>> {
     let league = League::from_docs(|file| match content.value(model::doc_name(file)) {
         Some(DocWire::File(v)) => Some(v),
         _ => None,
     })?;
     let mut findings = rules::check(&league);
-    findings.extend(chr_findings(content));
+    let chr = read_chr(content, &mut findings);
     if findings.is_empty() {
-        Ok(league)
+        Ok((league, chr))
     } else {
         Err(findings)
     }
@@ -126,8 +131,12 @@ pub fn load(
 ) -> Result<Mounted, MountError> {
     let content =
         kit_pack::load(&spec::content_spec(), packs, options, sources).map_err(MountError::Kit)?;
-    let league = read_league(&content).map_err(MountError::League)?;
-    Ok(Mounted { content, league })
+    let (league, chr) = decoded(&content).map_err(MountError::League)?;
+    Ok(Mounted {
+        content,
+        league,
+        chr,
+    })
 }
 
 /// The offline validator: the kit's [`kit_pack::check`] (every document,
@@ -141,9 +150,23 @@ pub fn check(
     options: &LoadOptions,
     sources: &mut SourceMap,
 ) -> Result<League, MountError> {
+    check_and_load(packs, options, sources).map(|m| m.league)
+}
+
+/// Runs the offline validator and retains its mounted documents and
+/// decoded banks for callers verifying a round trip.
+///
+/// # Errors
+///
+/// As [`check`].
+pub fn check_and_load(
+    packs: &[&OpenPack<AudibleExt>],
+    options: &LoadOptions,
+    sources: &mut SourceMap,
+) -> Result<Mounted, MountError> {
     let report = kit_pack::check(&spec::content_spec(), packs, options, sources);
     if !report.is_ok() {
         return Err(MountError::Kit(report));
     }
-    load(packs, options, sources).map(|m| m.league)
+    load(packs, options, sources)
 }

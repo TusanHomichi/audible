@@ -280,23 +280,42 @@ fn the_manifest_schema_agrees_with_the_decoder() {
     }
 }
 
-/// `settings.json`: the committed schema accepts the default file and
-/// refuses an unknown member of Audible's block, as the strict decoder does.
+/// Serde only checks the wire type of the version. The kit decides
+/// whether the settings can be used, including old and future versions.
 #[test]
 fn the_settings_schema_agrees_with_the_decoder() {
     let schema = committed(schemas::SETTINGS);
     let default = serde_json::to_value(Settings::<AudibleSettings>::default()).expect("json");
     let mut unknown = default.clone();
     unknown["game"] = json!({"volume": 80});
-    let mut stale = default.clone();
-    stale["format_version"] = json!(0);
-    for (v, ok) in [(default, true), (unknown, false)] {
-        let decodes = serde_json::from_value::<Settings<AudibleSettings>>(v.clone()).is_ok();
-        assert_eq!(decodes, ok, "decoder: {v}");
-        assert_eq!(schema.is_valid(&v), ok, "schema: {v}");
+    let temp = tempfile::tempdir().unwrap();
+    let context = kit_settings::MigrationContext::default();
+    let version = |version| {
+        let mut v = default.clone();
+        v["format_version"] = json!(version);
+        v
+    };
+    // A readable future file supplies settings but stays locked. A bad
+    // game block causes the kit to use defaults and preserve the bad file.
+    let cases = [
+        (default.clone(), true, true, true),
+        (unknown, false, false, true),
+        (version(0), true, false, false),
+        (version(2), true, true, false),
+    ];
+    for (n, (v, decodes, from_file, writable)) in cases.into_iter().enumerate() {
+        let path = temp.path().join(format!("{n}.json"));
+        std::fs::write(&path, serde_json::to_vec(&v).unwrap()).unwrap();
+        let parsed = serde_json::from_value::<Settings<AudibleSettings>>(v.clone());
+        assert_eq!(parsed.is_ok(), decodes, "decoder: {v}");
+        let loaded = kit_settings::load::<AudibleSettings>(&path, &context);
+        assert_eq!(loaded.from_file, from_file, "settings source: {v}");
+        let can_write = matches!(loaded.persistence, kit_settings::Persistence::Writable(_));
+        assert_eq!(can_write, writable, "persistence: {v}");
+        assert_eq!(
+            schema.is_valid(&v),
+            loaded.from_file && can_write,
+            "schema: {v}"
+        );
     }
-    assert!(
-        !schema.is_valid(&stale),
-        "only the current version: {stale}"
-    );
 }

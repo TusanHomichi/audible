@@ -86,7 +86,7 @@ fn the_base_pack_mounts_and_composes_overlays() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let base = tmp.path().join("base");
     let files = pack::files(&Manifest::base(), &import.league, &import.chr).expect("files");
-    pack::write_verified(&base, &files, &import.league).expect("writes and checks");
+    pack::write_verified(&base, &files, &import).expect("writes and checks");
     let mounted = mount_dirs(&[&base]).expect("mounts");
     assert_eq!(mounted.league, import.league);
     assert_eq!(

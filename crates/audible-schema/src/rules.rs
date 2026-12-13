@@ -155,11 +155,12 @@ fn schedule(weeks: &[Vec<Game>], out: &mut Vec<Finding>) {
                     at([w, g]),
                     format!("team {} plays itself", game.away),
                 ));
-                continue;
             }
-            for (side, team) in [("away", game.away), ("home", game.home)] {
-                if let Some(earlier) = first.insert(team, g) {
-                    first.insert(team, earlier);
+            // A self-match still occupies one appearance for this team.
+            let home = (game.home != game.away).then_some(("home", game.home));
+            for (side, team) in std::iter::once(("away", game.away)).chain(home) {
+                let earlier = *first.entry(team).or_insert(g);
+                if earlier != g {
                     out.push(Finding::new(
                         model::SCHEDULE,
                         at([w.to_string(), g.to_string(), side.into()]),
@@ -245,6 +246,21 @@ mod tests {
             shown(&[(0, 1), (1, 0)]).len(),
             2,
             "a rematch the same week repeats both teams"
+        );
+        assert_eq!(
+            shown(&[(4, 4), (4, 5)]),
+            [
+                "schedule.json#/0/0: team 4 plays itself",
+                "schedule.json#/0/1/away: team 4 already plays game 0 of week 0",
+            ]
+        );
+        assert_eq!(
+            shown(&[(5, 4), (4, 4), (6, 4)]),
+            [
+                "schedule.json#/0/1: team 4 plays itself",
+                "schedule.json#/0/1/away: team 4 already plays game 0 of week 0",
+                "schedule.json#/0/2/home: team 4 already plays game 0 of week 0",
+            ]
         );
         assert_eq!(
             shown(&[(4, 4)]),
