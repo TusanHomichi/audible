@@ -60,13 +60,20 @@ position class. If the total exceeds 10,550 bytes, the diagnostic names
 the root or overlay responsible for the excess. An unmounted, edited
 league reports its largest contributors instead.
 
-The remaining rules run after composition in `audible_schema::rules`.
-They check the initial capital of a last name and the 16-character limit
-for the two names together, play names without a trailing space,
-all-star position classes, no team playing itself or twice
-in one week, and one-byte script ids. They report the composed document and
-pointer they read; moving them onto the kit's own rule hook, which blames
-the overlay that wrote the value, is later work.
+Audible registers its own rules with the kit at mount. They check the
+initial capital of a last name and the 16-character limit for the two
+names together, play names without a trailing space, all-star position
+classes, self-matches, duplicate team appearances and one-byte script IDs.
+Field violations point to the writer of that field. Joint name lengths
+and self-matches point to the last patch of the player or game row.
+A repeated appearance points to its second occurrence and names the
+earlier game. Script IDs belong to the root, since an overlay cannot add
+or remove scripts.
+
+The offline validator retains the same mount for its round-trip check.
+All seven documents load eagerly, so caller rules and league rules see
+each document once. An edited league in memory uses the same checks and
+reports the composed pointer without attributing it to a pack.
 
 ### Importer
 

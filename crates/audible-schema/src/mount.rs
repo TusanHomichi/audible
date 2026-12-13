@@ -19,9 +19,9 @@ use std::sync::Arc;
 #[derive(Debug)]
 pub enum MountError {
     /// The kit refused it: layout, manifests, syntax, shapes, conflicts,
-    /// references.
+    /// references or the rules over its composed documents.
     Kit(Report),
-    /// The composed league breaks Audible's own rules.
+    /// The typed league or a CHR bank failed to decode.
     League(Vec<Finding>),
 }
 
@@ -66,7 +66,7 @@ pub fn open_dir(
 /// The CHR sheets: all 16 present, nothing else under `chr/`, and each
 /// one, read from the pack that supplies it (the root or the last overlay
 /// replacing it), decoding to a bank.
-fn read_chr(content: &Content, out: &mut Vec<Finding>) -> Vec<u8> {
+fn read_chr(content: &Content, mut out: Vec<Finding>) -> Result<Vec<u8>, Vec<Finding>> {
     let mut image = Vec::with_capacity(CHR_BANKS * chr::BANK);
     let finding = |message: String| Finding::new(CHR_DIR, JsonPointer::root(), message);
     let want: Vec<String> = (0..CHR_BANKS).map(chr_sheet).collect();
@@ -91,7 +91,7 @@ fn read_chr(content: &Content, out: &mut Vec<Finding>) -> Vec<u8> {
             )));
         }
     }
-    image
+    if out.is_empty() { Ok(image) } else { Err(out) }
 }
 
 /// Reads the league out of mounted `content` and runs every rule.
@@ -101,24 +101,16 @@ fn read_chr(content: &Content, out: &mut Vec<Finding>) -> Vec<u8> {
 /// Every document that does not decode, and every rule a composed
 /// document breaks.
 pub fn read_league(content: &Content) -> Result<League, Vec<Finding>> {
-    decoded(content, rules::check).map(|(league, _)| league)
+    let league = decode_league(content)?;
+    read_chr(content, rules::check(&league))?;
+    Ok(league)
 }
 
-fn decoded(
-    content: &Content,
-    validate: fn(&League) -> Vec<Finding>,
-) -> Result<(League, Vec<u8>), Vec<Finding>> {
-    let league = League::from_docs(|file| match content.value(model::doc_name(file)) {
+fn decode_league(content: &Content) -> Result<League, Vec<Finding>> {
+    League::from_docs(|file| match content.value(model::doc_name(file)) {
         Some(DocWire::File(v)) => Some(v),
         _ => None,
-    })?;
-    let mut findings = validate(&league);
-    let chr = read_chr(content, &mut findings);
-    if findings.is_empty() {
-        Ok((league, chr))
-    } else {
-        Err(findings)
-    }
+    })
 }
 
 /// Loads `packs` (the root first, then overlays in load order) and reads
@@ -126,15 +118,18 @@ fn decoded(
 ///
 /// # Errors
 ///
-/// What the kit refuses, else what the league's rules refuse.
+/// Every error reported at mount, or errors decoding the league and CHR banks.
 pub fn load(
     packs: &[&OpenPack<AudibleExt>],
     options: &LoadOptions,
     sources: &mut SourceMap,
 ) -> Result<Mounted, MountError> {
+    let mut options = options.clone();
+    options.rules.push(Arc::new(rules::LeagueRules));
     let content =
-        kit_pack::load(&spec::content_spec(), packs, options, sources).map_err(MountError::Kit)?;
-    let (league, chr) = decoded(&content, rules::after_budget).map_err(MountError::League)?;
+        kit_pack::load(&spec::content_spec(), packs, &options, sources).map_err(MountError::Kit)?;
+    let league = decode_league(&content).map_err(MountError::League)?;
+    let chr = read_chr(&content, Vec::new()).map_err(MountError::League)?;
     Ok(Mounted {
         content,
         league,
@@ -142,8 +137,7 @@ pub fn load(
     })
 }
 
-/// The offline validator: the kit's [`kit_pack::check`] (every document,
-/// every error), then the league's rules.
+/// The offline validator checks every document, including the league's rules.
 ///
 /// # Errors
 ///
@@ -167,9 +161,12 @@ pub fn check_and_load(
     options: &LoadOptions,
     sources: &mut SourceMap,
 ) -> Result<Mounted, MountError> {
-    let report = kit_pack::check(&spec::content_spec(), packs, options, sources);
-    if !report.is_ok() {
-        return Err(MountError::Kit(report));
-    }
-    load(packs, options, sources)
+    // All league documents are eager. Retain the checked mount instead
+    // of reading the files again and returning a different set of bytes.
+    let mut mounted = load(packs, options, sources)?;
+    mounted
+        .content
+        .compose_all(sources)
+        .map_err(MountError::Kit)?;
+    Ok(mounted)
 }
