@@ -41,32 +41,123 @@ pub const NAME_MAX_CHARS: usize = 16;
 /// Highest script id (stored in a byte).
 pub const MAX_SCRIPT_ID: u16 = 255;
 
-fn at<I: ToString>(tokens: impl IntoIterator<Item = I>) -> JsonPointer {
-    JsonPointer::from_tokens(tokens.into_iter().map(|t| t.to_string()))
+mod mounted;
+pub(crate) use mounted::LeagueRules;
+
+use kit_pack::error::Seg;
+use kit_pack::key::Key;
+use kit_pack::loader::Finding as Problem;
+use kit_pack::report::pointer_of;
+
+fn row(index: usize) -> Seg {
+    Seg::Key(Key::int(
+        i64::try_from(index).expect("a league row fits an integer key"),
+    ))
 }
 
-/// Whether `first` and `last` (each already in its character set) can be
-/// stored with the split recoverable.
-fn name_problem(first: &str, last: &str) -> Option<String> {
+fn field(name: &str) -> Seg {
+    Seg::Field(name.into())
+}
+
+/// Whether the split can be recovered, and which part of the name is
+/// affected. A joint length violation belongs to the whole player.
+fn name_problem(first: &str, last: &str) -> Option<(Option<Seg>, String)> {
     if !last.bytes().next().is_some_and(|b| b.is_ascii_uppercase()) {
-        return Some(format!(
-            "last_name {last:?} must start with A-Z (the first capital starts it)"
+        return Some((
+            Some(field("last_name")),
+            format!("last_name {last:?} must start with A-Z (the first capital starts it)"),
         ));
     }
     let chars = first.len() + last.len();
     (chars > NAME_MAX_CHARS).then(|| {
-        format!("the name has {chars} characters; first and last together allow {NAME_MAX_CHARS}")
+        (
+            None,
+            format!(
+                "the name has {chars} characters; first and last together allow {NAME_MAX_CHARS}"
+            ),
+        )
     })
 }
 
-fn names(league: &League, out: &mut Vec<Finding>) {
-    for (t, roster) in league.rosters.iter().enumerate() {
-        for (s, player) in roster.0.iter().enumerate() {
-            let p = &player.profile;
-            if let Some(problem) = name_problem(&p.first_name, &p.last_name) {
-                out.push(Finding::new(model::ROSTERS, at([t, s]), problem));
+/// Check the same values whether they came from the kit's composed tree
+/// or an edited league. Only the former has a ledger and source map.
+#[derive(Default)]
+struct Problems(Vec<Problem>);
+
+impl Problems {
+    fn player(&mut self, team: usize, slot: usize, first: &str, last: &str) {
+        if let Some((part, message)) = name_problem(first, last) {
+            let mut at = vec![row(team), row(slot)];
+            at.extend(part);
+            self.0.push(Problem { at, message });
+        }
+    }
+
+    fn play(&mut self, slot: usize, option: usize, name: &str) {
+        if name.ends_with(' ') {
+            self.0.push(Problem {
+                at: vec![field("menu"), row(slot), row(option), field("name")],
+                message: format!(
+                    "play name {name:?} ends with a space, which the cartridge's padding drops"
+                ),
+            });
+        }
+    }
+
+    fn script(&mut self, pool: &str, id: usize) {
+        if id > usize::from(MAX_SCRIPT_ID) {
+            self.0.push(Problem {
+                at: vec![field(pool), row(id)],
+                message: format!("script id {id} does not fit a byte (at most {MAX_SCRIPT_ID})"),
+            });
+        }
+    }
+
+    fn pick(&mut self, conference: usize, entry: usize, slot: usize) {
+        if PositionClass::of_slot(entry) != PositionClass::of_slot(slot) {
+            let label = |i| SLOT_LABELS.get(i).unwrap_or(&"?");
+            self.0.push(Problem {
+                at: vec![row(conference), row(entry), field("slot")],
+                message: format!(
+                    "entry {} must name a slot of its own position class, not {}",
+                    label(entry),
+                    label(slot)
+                ),
+            });
+        }
+    }
+
+    // A repeat is located at its second appearance, naming the first.
+    fn week(&mut self, w: usize, games: impl IntoIterator<Item = Game>) {
+        let mut first: BTreeMap<u8, usize> = BTreeMap::new();
+        for (g, game) in games.into_iter().enumerate() {
+            if game.away == game.home {
+                self.0.push(Problem {
+                    at: vec![row(w), row(g)],
+                    message: format!("team {} plays itself", game.away),
+                });
+            }
+            // A self-match still occupies one appearance for this team.
+            let home = (game.home != game.away).then_some(("home", game.home));
+            for (side, team) in std::iter::once(("away", game.away)).chain(home) {
+                let earlier = *first.entry(team).or_insert(g);
+                if earlier != g {
+                    self.0.push(Problem {
+                        at: vec![row(w), row(g), field(side)],
+                        message: format!("team {team} already plays game {earlier} of week {w}"),
+                    });
+                }
             }
         }
+    }
+
+    // A standalone league can name only the composed document and row.
+    fn report(&mut self, file: &'static str, out: &mut Vec<Finding>) {
+        out.extend(
+            self.0
+                .drain(..)
+                .map(|p| Finding::new(file, pointer_of(&p.at), p.message)),
+        );
     }
 }
 
@@ -87,7 +178,12 @@ fn unmounted_heap(league: &League, out: &mut Vec<Finding>) {
         let largest: Vec<String> = used
             .iter()
             .take(5)
-            .map(|(n, t, s)| format!("/{t}/{s} ({}, {n} bytes)", SLOT_LABELS[*s]))
+            .map(|(n, t, s)| {
+                format!(
+                    "/{t}/{s} ({}, {n} bytes)",
+                    SLOT_LABELS.get(*s).unwrap_or(&"?")
+                )
+            })
             .collect();
         out.push(Finding::new(
             model::ROSTERS,
@@ -101,103 +197,43 @@ fn unmounted_heap(league: &League, out: &mut Vec<Finding>) {
     }
 }
 
-fn plays(league: &League, out: &mut Vec<Finding>) {
-    for (slot, options) in league.plays.menu.iter().enumerate() {
-        for (option, play) in options.iter().enumerate() {
-            if play.name.ends_with(' ') {
-                out.push(Finding::new(
-                    model::PLAYS,
-                    at([
-                        "menu".to_string(),
-                        slot.to_string(),
-                        option.to_string(),
-                        "name".into(),
-                    ]),
-                    format!(
-                        "play name {:?} ends with a space, which the cartridge's padding drops",
-                        play.name
-                    ),
-                ));
-            }
-        }
-    }
-    for (field, pool) in [
-        ("offense_scripts", &league.plays.offense_scripts),
-        ("defense_scripts", &league.plays.defense_scripts),
-    ] {
-        for id in pool.keys().filter(|id| **id > MAX_SCRIPT_ID) {
-            out.push(Finding::new(
-                model::PLAYS,
-                at([field.to_string(), id.to_string()]),
-                format!("script id {id} does not fit a byte (at most {MAX_SCRIPT_ID})"),
-            ));
-        }
-    }
-}
-
-fn all_stars(league: &League, out: &mut Vec<Finding>) {
-    for (c, picks) in league.all_stars.iter().enumerate() {
-        for (k, pick) in picks.iter().enumerate() {
-            let own = PositionClass::of_slot(k);
-            let named = PositionClass::of_slot(usize::from(pick.slot));
-            if own != named {
-                out.push(Finding::new(
-                    model::ALL_STARS,
-                    at([c.to_string(), k.to_string(), "slot".into()]),
-                    format!(
-                        "entry {} must name a slot of its own position class, not {}",
-                        SLOT_LABELS[k],
-                        SLOT_LABELS.get(usize::from(pick.slot)).unwrap_or(&"?")
-                    ),
-                ));
-            }
-        }
-    }
-}
-
-/// No team plays itself, and none plays twice in one week: each repeat
-/// is reported at its slot, naming the game it repeats.
-fn schedule(weeks: &[Vec<Game>], out: &mut Vec<Finding>) {
-    for (w, games) in weeks.iter().enumerate() {
-        let mut first: BTreeMap<u8, usize> = BTreeMap::new();
-        for (g, game) in games.iter().enumerate() {
-            if game.away == game.home {
-                out.push(Finding::new(
-                    model::SCHEDULE,
-                    at([w, g]),
-                    format!("team {} plays itself", game.away),
-                ));
-            }
-            // A self-match still occupies one appearance for this team.
-            let home = (game.home != game.away).then_some(("home", game.home));
-            for (side, team) in std::iter::once(("away", game.away)).chain(home) {
-                let earlier = *first.entry(team).or_insert(g);
-                if earlier != g {
-                    out.push(Finding::new(
-                        model::SCHEDULE,
-                        at([w.to_string(), g.to_string(), side.into()]),
-                        format!("team {team} already plays game {earlier} of week {w}"),
-                    ));
-                }
-            }
-        }
-    }
-}
-
 /// Every rule, including the byte limit, over an in-memory league.
 #[must_use]
 pub fn check(league: &League) -> Vec<Finding> {
-    let mut out = after_budget(league);
-    unmounted_heap(league, &mut out);
-    out
-}
-
-pub(crate) fn after_budget(league: &League) -> Vec<Finding> {
     let mut out = Vec::new();
-    names(league, &mut out);
-    plays(league, &mut out);
-    all_stars(league, &mut out);
-    schedule(&league.schedule, &mut out);
+    let mut problems = Problems::default();
+    for (t, roster) in league.rosters.iter().enumerate() {
+        for (s, player) in roster.0.iter().enumerate() {
+            let p = &player.profile;
+            problems.player(t, s, &p.first_name, &p.last_name);
+        }
+    }
+    problems.report(model::ROSTERS, &mut out);
+    for (slot, options) in league.plays.menu.iter().enumerate() {
+        for (option, play) in options.iter().enumerate() {
+            problems.play(slot, option, &play.name);
+        }
+    }
+    for (field, pool) in [
+        (crate::spec::OFFENSE_SCRIPTS, &league.plays.offense_scripts),
+        (crate::spec::DEFENSE_SCRIPTS, &league.plays.defense_scripts),
+    ] {
+        for id in pool.keys() {
+            problems.script(field, usize::from(*id));
+        }
+    }
+    problems.report(model::PLAYS, &mut out);
+    for (c, picks) in league.all_stars.iter().enumerate() {
+        for (k, pick) in picks.iter().enumerate() {
+            problems.pick(c, k, usize::from(pick.slot));
+        }
+    }
+    problems.report(model::ALL_STARS, &mut out);
+    for (w, games) in league.schedule.iter().enumerate() {
+        problems.week(w, games.iter().copied());
+    }
+    problems.report(model::SCHEDULE, &mut out);
+    unmounted_heap(league, &mut out);
     out
 }
 
@@ -230,12 +266,11 @@ mod tests {
     }
 
     fn week(games: &[(u8, u8)]) -> Vec<Finding> {
-        let week = games
-            .iter()
-            .map(|&(away, home)| Game { away, home })
-            .collect();
+        let week = games.iter().map(|&(away, home)| Game { away, home });
         let mut out = Vec::new();
-        schedule(&[week], &mut out);
+        let mut problems = Problems::default();
+        problems.week(0, week);
+        problems.report(model::SCHEDULE, &mut out);
         out
     }
 

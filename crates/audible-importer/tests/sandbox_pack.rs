@@ -193,7 +193,7 @@ fn an_art_overlay_replaces_a_sheet_and_is_art_only() {
 /// overlay's patch file; Audible's post-merge rules name the composed
 /// document and pointer they read, which every layer contributed to.
 #[test]
-fn bad_overlays_report_patch_or_composed_doc_locations() {
+fn bad_overlays_report_their_patch_locations() {
     let league = sandbox::league();
     // A fifteenth game in week 0, as the kit's differ writes it.
     let mut crowded = league.clone();
@@ -231,7 +231,7 @@ fn bad_overlays_report_patch_or_composed_doc_locations() {
             model::SCHEDULE,
             json!({"1": {"1": {"away": twice}}}),
             vec![format!(
-                "schedule.json#/1/1/away: team {twice} already plays game 0 of week 1"
+                "team {twice} already plays game 0 of week 1 at `/1/1/away`"
             )],
         ),
     ];
@@ -264,13 +264,13 @@ fn bad_overlays_report_patch_or_composed_doc_locations() {
             "long-name",
             model::ROSTERS,
             json!({"2": {"5": {"first_name": "abcdefgh", "last_name": "ABCDEFGHIJ"}}}),
-            "rosters.json#/2/5",
+            "first and last together allow 16 at `/2/5`",
         ),
         (
             "self-game",
             model::SCHEDULE,
             json!({"1": {"0": {"away": 4, "home": 4}}}),
-            "schedule.json#/1/0: team 4 plays itself",
+            "team 4 plays itself at `/1/0`",
         ),
     ];
     cases.extend(
@@ -290,6 +290,192 @@ fn bad_overlays_report_patch_or_composed_doc_locations() {
             }
         }
     }
+}
+
+/// Compare the typed rules with each entry point. The problem and
+/// logical path must be identical. Mounted problems must also name the
+/// right pack and the token in the file that supplied the value.
+fn rule_locations(
+    root: &Path,
+    overlay: &Path,
+    league: &audible_schema::League,
+    from_patch: bool,
+    pointers: &[&str],
+) {
+    use audible_schema::{mount, rules};
+    use kit_diag::SourceMap;
+    use kit_pack::constraints::Violation;
+    use kit_pack::loader::LoadOptions;
+    use kit_pack::report::{KitPackErrorKind, pointer_of};
+
+    let expected = rules::check(league);
+    assert_eq!(expected.len(), pointers.len());
+    assert_eq!(
+        expected
+            .iter()
+            .map(|finding| finding.pointer.to_string())
+            .collect::<BTreeSet<_>>(),
+        pointers.iter().map(|p| p.to_string()).collect()
+    );
+    for loader in [mount::load, mount::check_and_load] {
+        let mut sources = SourceMap::new();
+        let base = mount::open_dir(root, &mut sources).unwrap();
+        let patch = mount::open_dir(overlay, &mut sources).unwrap();
+        let err = loader(&[&base, &patch], &LoadOptions::default(), &mut sources)
+            .expect_err("broken pack");
+        let mount::MountError::Kit(report) = err else {
+            panic!("expected kit rule failures, got {err:?}")
+        };
+        assert_eq!(report.errors.len(), expected.len(), "{report:?}");
+        for finding in &expected {
+            let path = if from_patch {
+                format!("patches/{}", finding.file)
+            } else {
+                finding.file.to_owned()
+            };
+            let error = report
+                .errors
+                .iter()
+                .find(|e| {
+                    matches!(&*e.kind,
+                        KitPackErrorKind::Constraint(Violation::Rule{at,message})
+                        if message == &finding.message && pointer_of(at) == finding.pointer
+                    )
+                })
+                .unwrap_or_else(|| panic!("{finding}: {report:?}"));
+            assert_eq!(
+                error.pack.as_ref().map(kit_pack::PackId::as_str),
+                from_patch.then_some("broken")
+            );
+            let location = error.at.as_ref().expect("source location");
+            let file = sources.file(location.file).expect("a real file");
+            assert_eq!(file.path, path);
+            assert_eq!(location.pointer, finding.pointer);
+        }
+    }
+}
+
+#[test]
+fn checking_a_valid_pack_keeps_caller_rules_and_visits_each_document_once() {
+    use audible_schema::mount;
+    use kit_diag::SourceMap;
+    use kit_pack::loader::{Finding, LoadOptions, Rule, RuleCx};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Debug, Default)]
+    struct Seen(Mutex<Vec<String>>);
+    impl Rule for Seen {
+        fn check(&self, cx: &RuleCx<'_>) -> Vec<Finding> {
+            self.0.lock().unwrap().push(cx.spec.into());
+            Vec::new()
+        }
+    }
+    for loader in [mount::load, mount::check_and_load] {
+        let mut sources = SourceMap::new();
+        let base = mount::open_dir(&sandbox_dir(), &mut sources).unwrap();
+        let seen = Arc::new(Seen::default());
+        let mut options = LoadOptions::default();
+        options.rules.push(seen.clone());
+        let mounted = loader(&[&base], &options, &mut sources).unwrap();
+        assert_eq!(mounted.league, sandbox::league());
+        let mut visits = seen.0.lock().unwrap().clone();
+        visits.sort();
+        let mut expected = model::FILES.map(model::doc_name);
+        expected.sort();
+        assert_eq!(visits, expected);
+        assert!(sources.parse_counts().values().all(|count| *count == 1));
+    }
+}
+
+/// Check per-document rules in both the offline and direct mount paths.
+#[test]
+fn league_rule_errors_name_the_patch_and_value_that_need_editing() {
+    let base = sandbox::league();
+    let mut broken = base.clone();
+    broken.rosters[3].0[9].profile.last_name = ".BALL".into();
+    broken.rosters[2].0[5].profile.first_name = "abcdefgh".into();
+    broken.rosters[2].0[5].profile.last_name = "ABCDEFGHI".into();
+    broken.all_stars[1][0].slot = 2;
+    broken.plays.menu[0][2].name = "SLOT ".into();
+    broken.schedule[0][3].away = broken.schedule[0][3].home;
+    broken.schedule[1][2].home = broken.schedule[1][0].away;
+    let temp = tempfile::tempdir().unwrap();
+    let root = sandbox_dir();
+    let dir = temp.path().join("broken");
+    let from = docs(&base);
+    let to = docs(&broken);
+    let files = [
+        model::ROSTERS,
+        model::ALL_STARS,
+        model::PLAYS,
+        model::SCHEDULE,
+    ];
+    let paths = files.map(|file| format!("patches/{file}"));
+    let patches = files
+        .iter()
+        .zip(&paths)
+        .map(|(&file, path)| {
+            (
+                path.as_str(),
+                json_file(&kit_diff(file, &from[file], &to[file])),
+            )
+        })
+        .collect::<Vec<_>>();
+    overlay(&dir, "broken", &patches);
+    rule_locations(
+        &root,
+        &dir,
+        &broken,
+        true,
+        &[
+            "/2/5",
+            "/3/9/last_name",
+            "/menu/0/2/name",
+            "/1/0/slot",
+            "/0/3",
+            "/1/2/home",
+        ],
+    );
+}
+
+/// Only a root can add script IDs. An overlay editing a different play
+/// in the same file must never be blamed for these invalid keys.
+#[test]
+fn league_rule_errors_on_script_ids_name_the_root_even_under_an_overlay() {
+    use audible_schema::model::ScriptEntry;
+    let mut broken = sandbox::league();
+    broken.plays.defense_scripts.insert(
+        300,
+        ScriptEntry {
+            cartridge_scripts: None,
+        },
+    );
+    broken.plays.offense_scripts.insert(
+        301,
+        ScriptEntry {
+            cartridge_scripts: None,
+        },
+    );
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("broken");
+    let files = pack::files(&sandbox::manifest(), &broken, &sandbox::chr()).unwrap();
+    pack::write(&root, &files).unwrap();
+    let patch = temp.path().join("rename");
+    overlay(
+        &patch,
+        "rename",
+        &[(
+            "patches/plays.json",
+            json_file(&json!({"menu":{"1":{"1":{"name":"WIDE"}}}})),
+        )],
+    );
+    rule_locations(
+        &root,
+        &patch,
+        &broken,
+        false,
+        &["/defense_scripts/300", "/offense_scripts/301"],
+    );
 }
 
 /// The rules the kit's type model cannot express, each refusing a league

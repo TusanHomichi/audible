@@ -379,6 +379,11 @@ mod tests {
     fn the_content_spec_builds() {
         let spec = content_spec();
         assert_eq!(spec.docs().len(), model::FILES.len());
+        assert!(
+            spec.docs()
+                .values()
+                .all(|doc| doc.load == kit_pack::Load::Eager)
+        );
     }
 
     #[test]

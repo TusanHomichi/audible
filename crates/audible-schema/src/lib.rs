@@ -2,7 +2,7 @@
 //!
 //! - [`spec`]: the kit type model and placement of every document;
 //! - [`model`]: typed records ([`League`]) and their wire form;
-//! - [`rules`]: post-merge rules the kit cannot express;
+//! - [`rules`]: league rules for the kit's post-merge checks;
 //! - [`ext`]: the `mod.json` block, the save presentation policy and the
 //!   `settings.json` block;
 //! - [`chr`]: CHR banks to and from lossless tile sheet PNGs;
