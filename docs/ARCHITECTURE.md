@@ -53,7 +53,8 @@ change documents with kit patches under `patches/` and replace sheets under
 The kit's type model holds every table to its row count (28 teams, 30
 slots, 8 × 8 menu, 2 × 30 all-stars, 17 weeks of at most 14 games, …) and
 names to their character sets (lowercase first names, uppercase last names,
-the play-name set), refusing them in the overlay's patch file. Rules it
+the play-name set). A root error names its document. An overlay error
+names the patch file that supplied the value. Rules the kit
 cannot express yet run after composition in `audible_schema::rules`, each a
 candidate for a kit feature: the joint 10,550-byte name heap (a kit budget
 cannot reach strings through slot-typed roster rows), last names starting
@@ -72,9 +73,20 @@ the US retail image (headerless SHA-1
 `0a491b125ca1d8bcebfd19174527d9eec13820d0`, 393,216 bytes), decodes every
 table at its documented offset with bank-window and invariant checks,
 checks the retail shape (224 games, 16 per team, conference all-stars),
-writes the base pack into a temporary directory beside `<out-dir>`, mounts
-it through the kit and rules, and only then renames it to `<out-dir>`
-(which must be absent or an empty directory) before reporting counts. Each decoder has an encoder that writes
+and stages the base pack. It mounts the staged pack and compares both
+the league and all 16 decoded CHR banks with the import. A different
+but otherwise valid bank fails the check.
+
+For a new output directory the importer renames the entire staged
+directory into place. For an empty directory such as `.` or a mount
+point it stages inside that directory, keeping the directory's owner,
+mode and identity. It installs files without replacing existing entries
+and publishes `mod.json` last. On an installation error it rolls back
+the entries it created. Missing parents created for a new pack can
+remain empty. Use an exclusive destination while importing. A crash
+during an in-place installation can leave unpublished files.
+
+Each decoder has an encoder that writes
 the same layout into a blank image: tests build synthetic cartridges from
 the sandbox league, and a local test (`AUDIBLE_ROM=… cargo test -p
 audible-importer --test retail_rom -- --ignored`) proves every byte the

@@ -1,10 +1,9 @@
 //! Writing a root pack: `mod.json`, the documents and the CHR sheets.
 //!
-//! A pack is written whole or not at all: [`write`] and [`write_verified`]
-//! put every file in a temporary sibling of the target directory and rename
-//! it into place only once it is complete (and, for [`write_verified`],
-//! read back through the kit). A failed import leaves nothing to clean up
-//! before a retry.
+//! Both entry points stage all files before publication. A new pack is
+//! published by renaming its directory. An existing empty output keeps
+//! its identity. Its manifest is installed last, with rollback on error.
+//! Creating missing parent directories can leave empty parents on failure.
 
 use audible_schema::chr::{self, BANK, ChrError};
 use audible_schema::ext::{CHR_BANKS, chr_sheet};
@@ -13,10 +12,10 @@ use kit_diag::SourceMap;
 use kit_pack::loader::LoadOptions;
 use serde_json::{Value, json};
 use std::fmt;
-use std::io;
+use std::io::{self, Write};
 use std::path::Path;
 
-/// Prefix of the staging directory beside the target.
+/// Prefix of the staging directory beside or inside the target.
 pub const STAGING_PREFIX: &str = ".audible-import-";
 
 /// The manifest of a root pack.
@@ -100,8 +99,7 @@ pub fn files(
     Ok(out)
 }
 
-/// Why a pack was not written. Whatever the cause, the target directory
-/// is absent or empty, never partial, and no staging directory remains.
+/// Why a pack could not be published.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum WriteError {
@@ -162,35 +160,99 @@ fn parent_of(out: &Path) -> io::Result<&Path> {
     }
 }
 
-/// Writes `files` into a staging directory beside `out`, runs `validate` on
-/// it, and renames it to `out`. The staging directory is removed on every
-/// failure (it is a [`tempfile::TempDir`] until the rename).
+/// Install a validated tree into an existing directory. Retain the
+/// directory itself, including its owner, ACLs and mount point. Each file
+/// is published without replacing anything. The manifest appears last.
+fn install(out: &Path, staged: &Path, mut files: Vec<&str>) -> io::Result<()> {
+    files.sort_by_key(|name| *name == "mod.json");
+    let mut dirs = std::collections::BTreeSet::new();
+    for &file in &files {
+        dirs.extend(
+            Path::new(file)
+                .ancestors()
+                .skip(1)
+                .filter(|p| !p.as_os_str().is_empty()),
+        );
+    }
+
+    let mut created_dirs = Vec::new();
+    let mut installed = Vec::new();
+    let publish = || -> io::Result<()> {
+        for dir in dirs {
+            let dest = out.join(dir);
+            std::fs::create_dir(&dest)?;
+            created_dirs.push(dest);
+        }
+        for name in files {
+            let dest = out.join(name);
+            tempfile::TempPath::try_from_path(staged.join(name))?.persist_noclobber(&dest)?;
+            installed.push(dest);
+        }
+        Ok(())
+    };
+    if let Err(failure) = publish() {
+        // Remove only entries made by this invocation. Never recursively
+        // remove an output directory or anything a concurrent writer added.
+        let mut cleanup = Ok(());
+        for path in installed.into_iter().rev() {
+            cleanup = cleanup.and(std::fs::remove_file(path));
+        }
+        for path in created_dirs.into_iter().rev() {
+            cleanup = cleanup.and(std::fs::remove_dir(path));
+        }
+        if let Err(error) = cleanup {
+            return Err(io::Error::other(format!(
+                "{failure}, rollback also failed: {error}"
+            )));
+        }
+        return Err(failure);
+    }
+    Ok(())
+}
+
+/// Keep staging on the target filesystem, including for a mount point.
+/// A missing directory can be published by one rename. For an existing
+/// empty directory, publish only after validation and retain its identity.
 fn stage(
     out: &Path,
     files: &[(String, Vec<u8>)],
     validate: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<(), WriteError> {
+    let out = out.components().as_path();
     let existed = vacant(out)?;
-    let parent = parent_of(out)?;
+    let parent = if existed { out } else { parent_of(out)? };
     std::fs::create_dir_all(parent)?;
     let staging = tempfile::Builder::new()
         .prefix(STAGING_PREFIX)
         .tempdir_in(parent)?;
+    let mut names = Vec::with_capacity(files.len());
     for (path, bytes) in files {
+        kit_pack::source::RelPath::parse(path)
+            .map_err(|_| WriteError::Invalid("invalid pack path".into()))?;
         let target = staging.path().join(path);
         if let Some(dir) = target.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(target, bytes)?;
+        std::fs::File::create_new(target)?.write_all(bytes)?;
+        names.push(path.as_str());
     }
     validate(staging.path()).map_err(WriteError::Invalid)?;
     if existed {
-        // Refuses a directory that gained entries since `vacant` looked.
-        std::fs::remove_dir(out)?;
+        // Check for new entries while the staged files were being verified.
+        for item in std::fs::read_dir(out)? {
+            if Some(item?.file_name().as_os_str()) != staging.path().file_name() {
+                return Err(WriteError::Occupied);
+            }
+        }
+        install(out, staging.path(), names)?;
+        staging.close()?;
+    } else {
+        if vacant(out)? {
+            return Err(WriteError::Occupied);
+        }
+        std::fs::rename(staging.path(), out)?;
+        let _ = staging.keep();
     }
-    std::fs::rename(staging.path(), out)?;
-    // The staging directory is `out` now: nothing left to remove.
-    let _ = staging.keep();
     Ok(())
 }
 
@@ -205,7 +267,8 @@ pub fn write(out: &Path, files: &[(String, Vec<u8>)]) -> Result<(), WriteError> 
 }
 
 /// [`write`], once the staged root pack mounts through the kit and
-/// Audible's rules ([`mount::check`]) and reads back as `league`.
+/// Audible's rules ([`mount::check_and_load`]) and both the league and the
+/// decoded CHR banks agree with the verified import.
 ///
 /// # Errors
 ///
@@ -214,24 +277,66 @@ pub fn write(out: &Path, files: &[(String, Vec<u8>)]) -> Result<(), WriteError> 
 pub fn write_verified(
     out: &Path,
     files: &[(String, Vec<u8>)],
-    league: &League,
+    import: &crate::Import,
 ) -> Result<(), WriteError> {
     stage(out, files, |dir| {
         let mut sources = SourceMap::new();
         let pack = mount::open_dir(dir, &mut sources).map_err(|e| e.to_string())?;
-        let read = mount::check(&[&pack], &LoadOptions::default(), &mut sources)
+        let read = mount::check_and_load(&[&pack], &LoadOptions::default(), &mut sources)
             .map_err(|e| e.render(&sources))?;
-        if read == *league {
-            Ok(())
-        } else {
-            Err("it reads back as a different league".into())
+        if read.league != import.league {
+            return Err("it reads back as a different league".into());
         }
+        if read.chr != import.chr {
+            return Err("the decoded CHR banks differ from the import".into());
+        }
+        Ok(())
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn late_conflicts_preserve_other_entries_and_roll_back_installed_files() {
+        let root = tempfile::tempdir().unwrap();
+        let out = root.path();
+        let staged = tempfile::tempdir_in(out).unwrap();
+        std::fs::create_dir_all(staged.path().join("a/b")).unwrap();
+        std::fs::write(staged.path().join("a/b/data"), b"new").unwrap();
+        std::fs::write(staged.path().join("mod.json"), b"new").unwrap();
+        std::fs::write(out.join("mod.json"), b"mine").unwrap();
+        install(out, staged.path(), vec!["mod.json", "a/b/data"]).expect_err("no overwrite");
+        assert!(
+            !staged.path().join("a/b/data").exists(),
+            "published data before the manifest"
+        );
+        assert_eq!(std::fs::read(out.join("mod.json")).unwrap(), b"mine");
+        assert!(!out.join("a").exists());
+    }
+
+    #[test]
+    fn entries_added_while_checking_are_left_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let out = root.path();
+        let result = stage(out, &[("data".into(), vec![1])], |_| {
+            std::fs::write(out.join("notes"), b"mine").unwrap();
+            Ok(())
+        });
+        assert!(matches!(result, Err(WriteError::Occupied)));
+        assert_eq!(std::fs::read(out.join("notes")).unwrap(), b"mine");
+        assert_eq!(std::fs::read_dir(out).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn an_invalid_pack_path_never_writes_outside_staging() {
+        let root = tempfile::tempdir().unwrap();
+        let out = root.path().join("base");
+        std::fs::write(root.path().join("notes"), b"mine").unwrap();
+        write(&out, &[("../notes".into(), vec![7])]).expect_err("no traversal");
+        assert_eq!(std::fs::read(root.path().join("notes")).unwrap(), b"mine");
+        assert!(!out.exists());
+    }
 
     #[test]
     fn a_bare_name_is_staged_in_the_current_directory() {

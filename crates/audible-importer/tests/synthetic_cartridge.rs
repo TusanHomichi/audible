@@ -81,7 +81,7 @@ fn pack_writes_are_staged_and_leave_nothing_behind_on_failure() {
 
     // Absent, below parents that do not exist yet.
     let nested = root.join("a/b/base");
-    pack::write_verified(&nested, &files, &import.league).expect("writes");
+    pack::write_verified(&nested, &files, &import).expect("writes");
     assert_eq!(
         mount_dirs(&[&nested]).expect("mounts").league,
         import.league
@@ -91,7 +91,7 @@ fn pack_writes_are_staged_and_leave_nothing_behind_on_failure() {
     // An existing empty directory is filled.
     let empty = root.join("empty");
     std::fs::create_dir(&empty).expect("mkdir");
-    pack::write_verified(&empty, &files, &import.league).expect("writes");
+    pack::write_verified(&empty, &files, &import).expect("writes");
     assert!(entries(&empty).contains(&"mod.json".to_owned()));
 
     // Anything else in the way is refused and left alone.
@@ -101,7 +101,7 @@ fn pack_writes_are_staged_and_leave_nothing_behind_on_failure() {
     let file = root.join("file");
     std::fs::write(&file, b"mine").expect("writes");
     for occupied in [&full, &file, &nested] {
-        let err = pack::write_verified(occupied, &files, &import.league).expect_err("occupied");
+        let err = pack::write_verified(occupied, &files, &import).expect_err("occupied");
         assert!(matches!(err, WriteError::Occupied), "{err}");
     }
     assert_eq!(entries(&full), ["notes.txt"]);
@@ -112,15 +112,17 @@ fn pack_writes_are_staged_and_leave_nothing_behind_on_failure() {
         let target = root.join("target");
         std::fs::create_dir(&target).expect("mkdir");
         std::os::unix::fs::symlink(&target, &link).expect("symlink");
-        let err = pack::write(&link, &files).expect_err("a link");
-        assert!(matches!(err, WriteError::Occupied), "{err}");
+        for dest in [link.clone(), link.join("."), link.join("")] {
+            let err = pack::write(&dest, &files).expect_err("a link");
+            assert!(matches!(err, WriteError::Occupied), "{err}");
+        }
         assert!(entries(&target).is_empty());
     }
 
     // A pack that reads back differently, or does not check, is never
     // moved into place: an absent target stays absent, an empty one empty.
-    let mut other = import.league.clone();
-    other.playbooks[0][0] = (other.playbooks[0][0] + 1) % 8;
+    let mut other = import.clone();
+    other.league.playbooks[0][0] = (other.league.playbooks[0][0] + 1) % 8;
     let mut bad_sheet = files.clone();
     let sheet = bad_sheet
         .iter_mut()
@@ -138,7 +140,7 @@ fn pack_writes_are_staged_and_leave_nothing_behind_on_failure() {
             matches!(&err, WriteError::Invalid(why) if why.contains("different league")),
             "{err}"
         );
-        let err = pack::write_verified(out, &bad_sheet, &import.league).expect_err("bad sheet");
+        let err = pack::write_verified(out, &bad_sheet, &import).expect_err("bad sheet");
         assert!(
             matches!(&err, WriteError::Invalid(why) if why.contains("is not a CHR sheet")),
             "{err}"
@@ -309,4 +311,75 @@ fn the_command_line_refuses_anything_but_the_supported_cartridge() {
     assert!(stderr.contains(&hex(&RETAIL_US.sha1)), "{stderr}");
     assert!(!out.exists(), "nothing is written for a refused cartridge");
     assert_eq!(entries(tmp.path()), ["synthetic.nes"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_existing_directory_keeps_its_identity_owner_and_mode() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let root = tempfile::tempdir().unwrap();
+    for mode in [0o700, 0o750] {
+        let out = root.path().join(format!("target-{mode}"));
+        std::fs::create_dir(&out).unwrap();
+        std::fs::set_permissions(&out, std::fs::Permissions::from_mode(mode)).unwrap();
+        let identity = || {
+            let m = out.metadata().unwrap();
+            (m.dev(), m.ino(), m.uid(), m.gid(), m.mode() & 0o7777)
+        };
+        let before = identity();
+        pack::write(
+            &out,
+            &[
+                ("meta/data".into(), vec![1, 2]),
+                ("mod.json".into(), vec![3]),
+            ],
+        )
+        .unwrap();
+        assert_eq!(identity(), before);
+        assert_eq!(std::fs::read(out.join("meta/data")).unwrap(), [1, 2]);
+        assert_eq!(entries(&out), ["meta", "mod.json"]);
+    }
+}
+
+#[test]
+fn an_empty_current_directory_can_receive_a_pack() {
+    const CHILD: &str = "AUDIBLE_TEST_EMPTY_CWD";
+    if let Some(expected) = std::env::var_os(CHILD) {
+        assert_eq!(
+            std::env::current_dir().unwrap().canonicalize().unwrap(),
+            Path::new(&expected).canonicalize().unwrap()
+        );
+        pack::write(Path::new("."), &[("data".into(), vec![5])]).expect("fill current dir");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let result = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "an_empty_current_directory_can_receive_a_pack"])
+        .env(CHILD, dir.path())
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stdout)
+    );
+    assert_eq!(entries(dir.path()), ["data"]);
+}
+
+#[test]
+fn a_valid_but_different_sheet_fails_readback() {
+    let f = fixture();
+    let import = import(&f.file, &f.cart.identity()).unwrap();
+    let mut other = import.chr.clone();
+    *other.last_mut().unwrap() ^= 1;
+    let files = pack::files(&Manifest::base(), &import.league, &other).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let out = root.path().join("base");
+    let err = pack::write_verified(&out, &files, &import).expect_err("wrong CHR");
+    assert!(
+        matches!(&err,WriteError::Invalid(why) if why.contains("CHR")),
+        "{err}"
+    );
+    assert!(entries(root.path()).is_empty());
 }

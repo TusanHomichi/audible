@@ -1,7 +1,6 @@
 //! `audible-import <rom-path> <out-dir>`: verifies the user's cartridge
-//! and writes its base pack beside `out-dir`, mounts it through the kit and
-//! Audible's rules, and only then moves it into place and reports counts
-//! (a failed import leaves `out-dir` as it was).
+//! and reports counts only after staging the pack, mounting it through
+//! the kit and comparing its league and CHR banks with the import.
 
 use audible_importer::cartridge::RETAIL_US;
 use audible_importer::pack::{self, Manifest};
@@ -16,8 +15,7 @@ fn run(rom: PathBuf, out: PathBuf) -> Result<(), String> {
     let decoded = started.elapsed();
     let files =
         pack::files(&Manifest::base(), &import.league, &import.chr).map_err(|e| e.to_string())?;
-    pack::write_verified(&out, &files, &import.league)
-        .map_err(|e| format!("{}: {e}", out.display()))?;
+    pack::write_verified(&out, &files, &import).map_err(|e| format!("{}: {e}", out.display()))?;
     let written = started.elapsed();
     let league = &import.league;
     let players: usize = league.rosters.iter().map(|r| r.0.len()).sum();

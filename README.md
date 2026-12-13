@@ -26,10 +26,13 @@ milestone roadmap:
 cargo run --release -p audible-importer --bin audible-import -- path/to/cartridge.nes packs/base
 ```
 
-The importer accepts only the US retail image, never overwrites an existing
-pack, and checks what it wrote through the kit before moving it into place, so
-a failed import leaves nothing behind to block a retry. `packs/base/`
-is derived from your cartridge: it is ignored by Git and must not be shared.
+The importer checks the US retail image, the league and the decoded
+character graphics before publishing a pack. Use a new directory or an
+empty directory you own. An existing directory keeps its owner and
+permissions. A failed import can leave newly created parent directories.
+The [importer notes](docs/ARCHITECTURE.md#importer) describe how files
+are staged. Keep `packs/base/` private. It contains data from your
+cartridge and is ignored by Git.
 [`packs/sandbox/`](packs/README.md) is an original league for building and
 modding without a cartridge.
 

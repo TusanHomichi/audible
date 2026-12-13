@@ -174,6 +174,8 @@ fn an_art_overlay_replaces_a_sheet_and_is_art_only() {
     );
     let mounted = mount_dirs(&[&sandbox_dir(), &art]).expect("mounts");
     assert_eq!(mounted.league, sandbox::league());
+    assert_eq!(&mounted.chr[..chr::BANK], bank.as_slice());
+    assert_eq!(&mounted.chr[chr::BANK..], &sandbox::chr()[chr::BANK..]);
     let sheet = RelPath::parse(&chr_sheet(0)).expect("path");
     assert_eq!(mounted.content.assets[&sheet].layer, 1);
     assert_eq!(mounted.content.assets[&sheet].pack.as_str(), "art");
@@ -280,9 +282,12 @@ fn bad_overlays_report_patch_or_composed_doc_locations() {
     for (id, file, p, needles) in cases {
         let dir = tmp.path().join(id);
         overlay(&dir, id, &[(&format!("patches/{file}"), json_file(&p))]);
-        let err = mount_dirs(&[&sandbox_dir(), &dir]).expect_err(id);
-        for needle in needles {
-            assert!(err.contains(&needle), "{id}: {needle:?} in {err}");
+        let root = sandbox_dir();
+        for loader in [mount_dirs, common::load_dirs] {
+            let err = loader(&[&root, &dir]).expect_err(id);
+            for needle in &needles {
+                assert!(err.contains(needle), "{id}: {needle:?} in {err}");
+            }
         }
     }
 }
@@ -296,12 +301,15 @@ fn league_rules_refuse_what_the_type_model_cannot_express() {
     use audible_schema::rules;
     let base = sandbox::league();
     type Damage = fn(&mut League);
-    let breaks: [(&str, Damage); 4] = [
+    let breaks: [(&str, Damage); 5] = [
         ("bytes", |l| {
             for p in l.rosters.iter_mut().flat_map(|r| r.0.iter_mut()) {
                 p.profile.first_name = "abcdefg".into();
                 p.profile.last_name = "ABCDEFGHI".into();
             }
+        }),
+        ("ends with a space", |l| {
+            l.plays.menu[0][0].name = "SLOT ".into()
         }),
         ("class", |l| l.all_stars[0][0].slot = 2),
         ("already plays", |l| {
@@ -372,7 +380,9 @@ fn a_root_holds_every_table_to_its_count() {
         let files = pack::files(&sandbox::manifest(), &league, &sandbox::chr()).expect("files");
         let dir = tmp.path().join(id);
         pack::write(&dir, &files).expect("writes");
-        let err = mount_dirs(&[&dir]).expect_err(id);
-        assert!(err.contains(needle), "{id}: {needle:?} in {err}");
+        for loader in [mount_dirs, common::load_dirs] {
+            let err = loader(&[&dir]).expect_err(id);
+            assert!(err.contains(needle), "{id}: {needle:?} in {err}");
+        }
     }
 }
