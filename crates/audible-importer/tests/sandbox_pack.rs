@@ -386,3 +386,62 @@ fn a_root_holds_every_table_to_its_count() {
         }
     }
 }
+
+/// A patch can cross the joint budget even though every individual name
+/// fits its own slot. A smaller edit in a later pack must not take blame.
+#[test]
+fn the_name_heap_counts_both_names_and_one_jersey_byte_in_each_slot() {
+    use audible_schema::rules::NAME_HEAP_BYTES;
+    let mut full = sandbox::league();
+    let slots = full.rosters.iter().map(|r| r.0.len()).sum::<usize>();
+    let (width, extra) = (
+        (NAME_HEAP_BYTES - slots) / slots,
+        (NAME_HEAP_BYTES - slots) % slots,
+    );
+    for (i, p) in full.rosters.iter_mut().flat_map(|r| &mut r.0).enumerate() {
+        // The jersey byte also counts for a player without a first name.
+        let first = if i == 0 { 0 } else { 4 };
+        p.profile.first_name = "a".repeat(first);
+        p.profile.last_name = "A".repeat(width - first + usize::from(i < extra));
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("full");
+    let files = pack::files(&sandbox::manifest(), &full, &sandbox::chr()).unwrap();
+    pack::write(&root, &files).unwrap();
+    let add = |id: &str, changes: Value| {
+        let path = tmp.path().join(id);
+        overlay(&path, id, &[("patches/rosters.json", json_file(&changes))]);
+        path
+    };
+    let over = add("over", json!({"0":{"1":{"first_name":"aaaaaa"}}}));
+    let trim = add("trim", json!({"0":{"2":{"first_name":"aaa"}}}));
+    let short = full.rosters[0].0[0].profile.last_name.clone();
+    let longer = add(
+        "longer",
+        json!({"0":{"0":{"last_name":format!("{short}B")}}}),
+    );
+    for loader in [mount_dirs, common::load_dirs] {
+        assert_eq!(loader(&[&root]).unwrap().league, full);
+        let err = loader(&[&root, &longer]).expect_err("one extra last-name byte");
+        assert!(err.contains("longer/patches/rosters.json"), "{err}");
+        let corrected = loader(&[&root, &longer, &trim]).unwrap();
+        assert_eq!(
+            corrected.league.rosters[0].0[0].profile.last_name,
+            format!("{short}B")
+        );
+        for (stack, excess) in [
+            (vec![root.as_path(), &over], 2),
+            (vec![root.as_path(), &over, &trim], 1),
+        ] {
+            let err = loader(&stack).expect_err("name heap must be within its limit");
+            assert!(err.contains("over/patches/rosters.json"), "{err}");
+            assert!(
+                err.contains(&format!(
+                    "needs {} bytes, over its {NAME_HEAP_BYTES}",
+                    NAME_HEAP_BYTES + excess
+                )),
+                "{err}"
+            );
+        }
+    }
+}

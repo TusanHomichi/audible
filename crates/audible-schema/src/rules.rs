@@ -8,7 +8,8 @@
 //! - player names: the first/last split is stored by letter case, so a
 //!   last name starts with a capital; at most 16 characters together; and
 //!   one heap of 10,550 bytes holds every name plus a jersey byte per
-//!   player (a kit budget cannot reach strings through slot-typed rows);
+//!   player. Mounted content uses the kit's byte budget for this heap.
+//!   An edited league can also be checked before writing a pack;
 //! - menu play names end without a space (the cartridge pads them with
 //!   spaces);
 //! - no team plays itself or plays twice in one week;
@@ -59,13 +60,24 @@ fn name_problem(first: &str, last: &str) -> Option<String> {
 }
 
 fn names(league: &League, out: &mut Vec<Finding>) {
-    let mut used = Vec::new();
     for (t, roster) in league.rosters.iter().enumerate() {
         for (s, player) in roster.0.iter().enumerate() {
             let p = &player.profile;
             if let Some(problem) = name_problem(&p.first_name, &p.last_name) {
                 out.push(Finding::new(model::ROSTERS, at([t, s]), problem));
             }
+        }
+    }
+}
+
+// A standalone typed league has no pack, ledger or source files. Retain the
+// largest contributors for that diagnostic. Loading uses the kit's budget
+// instead, so it can attribute the excess to the layer that caused it.
+fn unmounted_heap(league: &League, out: &mut Vec<Finding>) {
+    let mut used = Vec::new();
+    for (t, roster) in league.rosters.iter().enumerate() {
+        for (s, player) in roster.0.iter().enumerate() {
+            let p = &player.profile;
             used.push((1 + p.first_name.len() + p.last_name.len(), t, s));
         }
     }
@@ -172,9 +184,15 @@ fn schedule(weeks: &[Vec<Game>], out: &mut Vec<Finding>) {
     }
 }
 
-/// Every rule, over a composed league.
+/// Every rule, including the byte limit, over an in-memory league.
 #[must_use]
 pub fn check(league: &League) -> Vec<Finding> {
+    let mut out = after_budget(league);
+    unmounted_heap(league, &mut out);
+    out
+}
+
+pub(crate) fn after_budget(league: &League) -> Vec<Finding> {
     let mut out = Vec::new();
     names(league, &mut out);
     plays(league, &mut out);
