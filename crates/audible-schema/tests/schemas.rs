@@ -267,6 +267,8 @@ fn the_manifest_schema_agrees_with_the_decoder() {
     let overlay = json!({"schema_version": 1, "id": "art", "name": "Art", "version": "0.1.0", "kind": "overlay", "game": {"audible": {}}});
     let mut unknown = overlay.clone();
     unknown["game"]["audible"]["start_week"] = json!(3);
+    let mut positional = overlay.clone();
+    positional["game"]["audible"] = json!([]);
     let mut bad_kind = overlay.clone();
     bad_kind["kind"] = json!("addon");
     for (v, ok) in [
@@ -274,6 +276,7 @@ fn the_manifest_schema_agrees_with_the_decoder() {
         (overlay, true),
         (unknown, false),
         (bad_kind, false),
+        (positional, false),
     ] {
         assert_eq!(decodes(&v), ok, "decoder: {v}");
         assert_eq!(schema.is_valid(&v), ok, "schema: {v}");
@@ -295,11 +298,22 @@ fn the_settings_schema_agrees_with_the_decoder() {
         v["format_version"] = json!(version);
         v
     };
+    let mut positional_game = default.clone();
+    positional_game["game"] = json!([]);
+    let mut positional_mods = default.clone();
+    positional_mods["mods"] = json!([]);
+    let mut positional_entry = default.clone();
+    positional_entry["mods"]["entries"] = json!([["art", true]]);
     // A readable future file supplies settings but stays locked. A bad
     // game block causes the kit to use defaults and preserve the bad file.
     let cases = [
         (default.clone(), true, true, true),
         (unknown, false, false, true),
+        // Serde accepts positional structs. Both the published schema
+        // and the settings loader require named JSON object members.
+        (positional_game, true, false, true),
+        (positional_mods, true, false, true),
+        (positional_entry, true, false, true),
         (version(0), true, false, false),
         (version(2), true, true, false),
     ];
