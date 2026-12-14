@@ -7,11 +7,17 @@
 all-features = true
 
 [licenses]
-# Every licence the current graph uses, and nothing copyleft.
+# Every licence the workspace and Bevy client graph use, all permissive, and
+# nothing copyleft.
 allow = [
     "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
     "MIT",
+    "MIT-0",
     "Unicode-3.0",
+    "Zlib",
 ]
 confidence-threshold = 0.93
 
