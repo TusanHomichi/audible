@@ -24,7 +24,7 @@
 - **M0 — Repository & Clean-Room Scaffold** *(done)*: workspace layout, Nix flake + CI workflows, documentation, and placeholder `audible-schema` crate.
 - **M1 — `audible-schema` & `audible-importer`** *(current; [packs](#3-packs-m1))*: US NES ROM verification, MMC3/PRG/CHR decoding, full base-pack extraction (`packs/base/` locally, `packs/sandbox/` original MIT content in repo), and `reborn-kit` table specs + schema generation.
 - **M2 — `audible-core` Simulation & NES Oracle Parity** *(in progress; [core simulation](#4-core-simulation-m2))*: Bevy-free 60Hz play/season simulation cross-checked against an out-of-tree dev-only NES emulator oracle.
-- **M3 — `audible-client` Bevy Frontend**: native rendering, audio, input, settings, and mod manager using the shared Bevy shell.
+- **M3 — Bevy client** (in progress). [`audible-client`](../crates/audible-client/src/lib.rs) feeds keyboard edges into `StartMachine` on fixed ticks. The [startup diagnostic](../README.md#check-input-and-display-timing) encodes `audible-verify::Observation` in a synthetic image and checks the pixels read back through `kit-bevy-host`. The game display, audio, settings and mod manager remain future work.
 
 ---
 
