@@ -16,6 +16,29 @@
       inherit self;
       rust = {
         nativeBuildInputs = pkgs: [ pkgs.pkg-config ];
+        # The client's lavapipe integration tests also need a Vulkan adapter.
+        # Run them in the same sandbox after the normal suite so they reuse the
+        # binaries Cargo built, leaving opt-in retail ROM and oracle checks out.
+        testInputs = pkgs: [
+          (pkgs.makeSetupHook { name = "audible-software-vulkan"; } (
+            pkgs.writeText "audible-software-vulkan.sh" ''
+              audibleDisplayTests() (
+                unset DISPLAY WAYLAND_DISPLAY WGPU_ADAPTER_NAME WGPU_ADAPTER_NAME_SECONDARY
+                XDG_RUNTIME_DIR=$(mktemp -d)
+                export XDG_RUNTIME_DIR
+                export XDG_CACHE_HOME="$XDG_RUNTIME_DIR/cache"
+                export VK_DRIVER_FILES="${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.${pkgs.stdenv.hostPlatform.parsed.cpu.name}.json"
+                export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath [ pkgs.vulkan-loader ]}"
+                test -r "$VK_DRIVER_FILES"
+                if [ -f crates/audible-client/Cargo.toml ]; then
+                  cargoWithProfile test --locked --offline -p audible-client --test lavapipe \
+                    -- --ignored --test-threads=1
+                fi
+              )
+              postCheckHooks+=(audibleDisplayTests)
+            ''
+          ))
+        ];
         buildInputs = pkgs: [
           pkgs.alsa-lib
           pkgs.libxkbcommon
