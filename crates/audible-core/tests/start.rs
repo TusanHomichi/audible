@@ -1,16 +1,18 @@
-use super::{
+//! Public startup API, independent frame checkpoints and controller edge cases.
+
+use audible_core::clock::{ClockStep, PadClock};
+use audible_core::menu::{
+    CURSOR_SPRITE_Y_BASE, CURSOR_SPRITE_Y_HIDDEN, CursorEvent, FourChoiceCursor,
+    REPEAT_INITIAL_TICKS, REPEAT_INTERVAL_TICKS,
+};
+use audible_core::pad::Pad;
+use audible_core::{
     BOOT_POLLS_CORRUPTED_PAYLOAD, BOOT_POLLS_INITIAL_OR_BAD_HEADER, BOOT_POLLS_VALID_EXISTING,
     INTRO_DEMO_ENTRY_OFFSET, INTRO_NATURAL_STALL_OFFSETS, INTRO_SKIP_ACCEPT_OFFSET,
     INTRO_SKIP_TRANSITION_FRAMES, POWER_ON_STALL_FRAMES, StartError, StartEvent, StartMachine,
     StartStage, StartStep, StartupCondition, TITLE_LOCKOUT_TICKS, TITLE_TO_MENU_FRAMES,
     TITLE_TO_MENU_STALL_OFFSETS,
 };
-use crate::clock::{ClockStep, PadClock};
-use crate::menu::{
-    CURSOR_SPRITE_Y_BASE, CURSOR_SPRITE_Y_HIDDEN, CursorEvent, FourChoiceCursor,
-    REPEAT_INITIAL_TICKS, REPEAT_INTERVAL_TICKS,
-};
-use crate::pad::Pad;
 
 fn all_valid_pads() -> Vec<Pad> {
     (0u8..=u8::MAX)

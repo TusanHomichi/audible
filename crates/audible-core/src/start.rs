@@ -516,6 +516,3 @@ impl StartMachine {
         })
     }
 }
-
-#[cfg(test)]
-mod tests;
