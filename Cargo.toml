@@ -3,6 +3,7 @@ members = [
   "crates/audible-core",
   "crates/audible-importer",
   "crates/audible-schema",
+  "crates/audible-verify",
 ]
 resolver = "3"
 
@@ -18,12 +19,14 @@ publish = false
 name = "audible"
 
 [workspace.dependencies]
+audible-core = { path = "crates/audible-core" }
 audible-schema = { path = "crates/audible-schema" }
 # reborn-kit is pinned by commit: Renovate moves `rev` (and Cargo.lock) with
 # the kit's main branch, and crane vendors it offline from the lockfile.
-kit-diag = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "0acf571de7202ca3a7277ef6ef82809adc0a2925" }
-kit-pack = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "0acf571de7202ca3a7277ef6ef82809adc0a2925" }
-kit-settings = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "0acf571de7202ca3a7277ef6ef82809adc0a2925" }
+kit-diag = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "db783dcf26cfe9db72f56141d5bac645927b4a4d" }
+kit-oracle = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "db783dcf26cfe9db72f56141d5bac645927b4a4d" }
+kit-pack = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "db783dcf26cfe9db72f56141d5bac645927b4a4d" }
+kit-settings = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "db783dcf26cfe9db72f56141d5bac645927b4a4d" }
 png = "0.18"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.151"
