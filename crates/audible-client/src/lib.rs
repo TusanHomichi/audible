@@ -12,9 +12,10 @@ use std::fmt;
 use std::time::Duration;
 
 use audible_core::{
-    Pad, SaveClassifier, SaveError, StartError, StartMachine, StartStep, StartupCondition,
+    Pad, SaveClassifier, SaveError, StartError, StartMachine, StartStage, StartStep,
+    StartupCondition,
 };
-use audible_verify::{Mismatch, Observation};
+use audible_verify::{Candidate, Mismatch, Observation};
 use bevy::camera::{ClearColorConfig, ScalingMode};
 use bevy::input::InputPlugin;
 use bevy::prelude::*;
@@ -26,6 +27,7 @@ use kit_bevy_host::{
     KeyboardEdgeFeeder, OffscreenDriver, configure_headless_app, create_rgb_upload_image,
     gpu_image_ready, upload_rgb24_to_rgba8_image,
 };
+use kit_oracle::backend::{EmulatorBackend, Identity};
 
 pub mod probe;
 pub mod scenario;
@@ -532,6 +534,102 @@ impl InertStartupHost {
     /// Returns mutable access to the underlying Bevy [`App`].
     pub fn app_mut(&mut self) -> &mut App {
         &mut self.app
+    }
+
+    /// Wraps this host in an [`InertStartupCandidate`] driven by an independent
+    /// `pad_to_keys` mapping closure for [`audible_verify::verify_candidate`].
+    #[must_use]
+    pub fn into_candidate<F>(self, pad_to_keys: F) -> InertStartupCandidate<F>
+    where
+        F: FnMut(Pad, &mut Vec<KeyCode>),
+    {
+        InertStartupCandidate::new(self, pad_to_keys)
+    }
+}
+
+/// Adapts [`InertStartupHost`] to [`audible_verify::Candidate`] so
+/// [`audible_verify::verify_candidate`] exercises the Bevy `FixedUpdate` host
+/// through ordinary [`KeyCode`] press/release edges via a caller-supplied
+/// [`Pad`]-to-key mapping.
+pub struct InertStartupCandidate<F> {
+    host: InertStartupHost,
+    pad_to_keys: F,
+    held_keys: Vec<KeyCode>,
+}
+
+impl<F> InertStartupCandidate<F>
+where
+    F: FnMut(Pad, &mut Vec<KeyCode>),
+{
+    /// Wraps `host` with a caller-supplied `pad_to_keys` mapping closure.
+    ///
+    /// On each boundary, the key buffer is cleared and populated by
+    /// `pad_to_keys` before stepping `host` through [`StartupDriver::step_keys`].
+    #[must_use]
+    pub fn new(host: InertStartupHost, pad_to_keys: F) -> Self {
+        Self {
+            host,
+            pad_to_keys,
+            held_keys: Vec::with_capacity(8),
+        }
+    }
+}
+
+impl<F> InertStartupCandidate<F> {
+    /// Returns the wrapped [`InertStartupHost`].
+    #[must_use]
+    pub const fn host(&self) -> &InertStartupHost {
+        &self.host
+    }
+
+    /// Returns mutable access to the wrapped [`InertStartupHost`].
+    pub fn host_mut(&mut self) -> &mut InertStartupHost {
+        &mut self.host
+    }
+
+    /// Consumes the adapter and returns the wrapped [`InertStartupHost`].
+    #[must_use]
+    pub fn into_host(self) -> InertStartupHost {
+        self.host
+    }
+}
+
+impl<F> EmulatorBackend for InertStartupCandidate<F>
+where
+    F: FnMut(Pad, &mut Vec<KeyCode>),
+{
+    type Input = Pad;
+    type Error = ClientError;
+
+    fn identity(&self) -> Identity<'_> {
+        Identity {
+            producer: "audible-client::InertStartupHost",
+            boundary: "fixed host frame",
+        }
+    }
+
+    fn host_frame(&self) -> u64 {
+        self.host.state().machine().clock().host_frame()
+    }
+
+    fn advance(&mut self, input: &Self::Input) -> Result<(), Self::Error> {
+        self.held_keys.clear();
+        (self.pad_to_keys)(*input, &mut self.held_keys);
+        self.host.step_keys(&self.held_keys)?;
+        Ok(())
+    }
+}
+
+impl<F> Candidate for InertStartupCandidate<F>
+where
+    F: FnMut(Pad, &mut Vec<KeyCode>),
+{
+    fn stage(&self) -> StartStage {
+        self.host.state().machine().stage()
+    }
+
+    fn observation(&self) -> Observation {
+        self.host.state().observation()
     }
 }
 
