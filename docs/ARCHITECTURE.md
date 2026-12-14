@@ -117,9 +117,10 @@ beside crates.io and permissive licences only.
 ## 4. Core Simulation (M2)
 
 [`audible-core`](../crates/audible-core/src/lib.rs) has no dependencies.
-It models Player 1 input, the verified power-on to first four-choice menu
-startup flow, and the four-choice cursor. Destination screens, Player 2, raw
-save checksum derivation, and video timing remain outside this model.
+It models Player 1 input, save-RAM startup classification, the verified
+power-on to first four-choice menu startup flow, and the four-choice cursor.
+Destination screens, Player 2, save-file decoding, and video timing remain
+outside this model.
 
 ### Sampling
 
@@ -133,6 +134,21 @@ In local black-box checks, count a host frame with one or more controller
 latches as one poll and a frame with no latches as a stall. Check the
 resulting tick, held mask and edges against work RAM at `$0030`, `$0035`
 and `$0038`. Multiple reads in one frame must not advance the cursor twice.
+
+### Save classification
+
+`StartMachine::from_save` uses a [`SaveClassifier`](../crates/audible-core/src/save.rs)
+to choose the boot path. Supply the header and checksum bias directly, or
+derive them once with `from_valid_save` using a separately verified save for
+the same version. Calibrating on the candidate would make any 8,192-byte
+image pass. Both parameters stay private and are omitted from debug output.
+
+A missing save or a header mismatch takes the initial boot path. With a
+matching header, the wrapping sum of the two protected spans plus the bias
+must match the stored little-endian checksum. A mismatch selects the longer
+recovery path. Wrong-sized images return `SaveError::InvalidLength` before
+a machine is created. Callers with an established `StartupCondition` can
+still use `StartMachine::new`.
 
 ### Startup timing
 
