@@ -19,7 +19,26 @@ milestone roadmap:
 - `audible-importer` — pure-Rust US NES ROM verifier and base-pack extractor.
 - `audible-core` *(M2, in progress)* — [input timing from power-on through the first menu selection](docs/ARCHITECTURE.md#4-core-simulation-m2) in dependency-free Rust.
 - `audible-verify` *(M2, in progress)* — [`kit-oracle` lockstep verification library](docs/ARCHITECTURE.md#verification) for `audible-core` over caller-supplied reference adapters.
-- `audible-client` *(M3)* — Bevy native frontend integrated with the shared launcher/settings/mod shell.
+- `audible-client` runs the [startup diagnostic](#check-input-and-display-timing) through Bevy and `kit-bevy-host`.
+
+## Check input and display timing
+
+Run the startup clock with synthetic save data. No cartridge or graphics
+device is needed for the default mode.
+
+```sh
+cargo run -p audible-client -- --condition valid --choice 2
+```
+
+Choose `initial`, `corrupted` or `valid` for the save condition and a row
+from 0 through 3. The command reports input polls and cursor movement
+through selection. With a software Vulkan driver such as Mesa lavapipe,
+add `--mode gpu` to read the same diagnostic back from a Bevy texture.
+The command checks the adapter and compares the pixels with the input
+clock's expected state.
+
+Use `--dump-ppm PATH` to save the final 24×16 diagnostic image to a new
+file. Its coloured blocks encode the clock and cursor values.
 
 ## Import your cartridge
 
