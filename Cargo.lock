@@ -68,6 +68,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "audible-verify"
+version = "0.1.0"
+dependencies = [
+ "audible-core",
+ "kit-oracle",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -176,6 +184,12 @@ dependencies = [
  "const-oid",
  "crypto-common",
 ]
+
+[[package]]
+name = "dyn-clone"
+version = "1.0.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "email_address"
@@ -392,16 +406,26 @@ dependencies = [
 [[package]]
 name = "kit-diag"
 version = "0.4.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=0acf571de7202ca3a7277ef6ef82809adc0a2925#0acf571de7202ca3a7277ef6ef82809adc0a2925"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=db783dcf26cfe9db72f56141d5bac645927b4a4d#db783dcf26cfe9db72f56141d5bac645927b4a4d"
 dependencies = [
  "serde",
  "serde_json",
 ]
 
 [[package]]
+name = "kit-oracle"
+version = "0.4.0"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=db783dcf26cfe9db72f56141d5bac645927b4a4d#db783dcf26cfe9db72f56141d5bac645927b4a4d"
+dependencies = [
+ "schemars",
+ "serde",
+ "sha2",
+]
+
+[[package]]
 name = "kit-pack"
 version = "0.4.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=0acf571de7202ca3a7277ef6ef82809adc0a2925#0acf571de7202ca3a7277ef6ef82809adc0a2925"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=db783dcf26cfe9db72f56141d5bac645927b4a4d#db783dcf26cfe9db72f56141d5bac645927b4a4d"
 dependencies = [
  "kit-diag",
  "semver",
@@ -412,7 +436,7 @@ dependencies = [
 [[package]]
 name = "kit-settings"
 version = "0.4.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=0acf571de7202ca3a7277ef6ef82809adc0a2925#0acf571de7202ca3a7277ef6ef82809adc0a2925"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=db783dcf26cfe9db72f56141d5bac645927b4a4d#db783dcf26cfe9db72f56141d5bac645927b4a4d"
 dependencies = [
  "kit-diag",
  "kit-pack",
@@ -730,6 +754,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "schemars"
+version = "1.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab508826f74a77ca9d5aba6ff19b522583ee3eaf28a19384ff3d0e5835fadf6e"
+dependencies = [
+ "dyn-clone",
+ "ref-cast",
+ "schemars_derive",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "schemars_derive"
+version = "1.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1c3a92094fa7d61aa124645844facb6b554dfc797136d0f5fd1f890e2bffc69"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde_derive_internals",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -776,6 +825,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_derive_internals"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f852137cce035d6a4df67ccce505ff6b3e9fd3a10e3e52b24dc71e650bb1a9bd"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "serde_json"
 version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -793,6 +853,17 @@ name = "sha1"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest",
+]
+
+[[package]]
+name = "sha2"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures",

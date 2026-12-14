@@ -107,7 +107,7 @@ modeled yet.
 ### Dependencies
 
 The kit crates come from `reborn-kit` by git `rev` in `Cargo.toml`.
-Renovate moves the three together (`renovate.json`); crane vendors the
+Renovate groups updates by Git source (`renovate.json`). Crane vendors the
 pinned commit with `builtins.fetchGit`, so `nix flake check` needs no hash
 and builds offline once evaluated; `deny.toml` allows that one git source
 beside crates.io and permissive licences only.
@@ -197,3 +197,25 @@ the same frame. The Y coordinate is `0x50 + 0x10 × row` until selection,
 then `0xF0`. After exit, reset the cursor before stepping it again.
 Opposing directions or pressed bits outside the held mask return a typed
 error without changing the cursor.
+
+### Verification
+
+[`audible-verify`](../crates/audible-verify/src/lib.rs) uses
+`kit-oracle` to feed the same held buttons to a reference adapter and a
+`StartCandidate` at each host frame, including frames that miss a pulse.
+`audible-core` stays dependency-free. The caller supplies the adapter and
+its local media.
+
+Every comparison checks the clock (`$0030`), held buttons (`$0035`) and
+rising edges (`$0038`). The candidate stage selects the extra fields to
+check. During the menu these are the cursor index (`$00E1`), repeat timer
+(`$00E6`) and sprite Y (`$0200`). On exit only the hidden sprite Y
+(`0xF0`) is checked alongside the controller and clock. The next screen
+can already have reused the cursor bytes.
+
+The first mismatch stops both hosts and names the field, values and host
+frames. On success, compare `Verified::active_cursor` with the expected
+menu interval in the trace before claiming menu coverage. The interval
+includes only active cursor checks from this call. A boot-only prefix can
+pass with no menu observations. An exit check does not verify the selected
+destination.

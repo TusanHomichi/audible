@@ -1,0 +1,16 @@
+[package]
+name = "audible-verify"
+description = "Lockstep kit-oracle verification library for audible-core."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+audible-core.workspace = true
+kit-oracle.workspace = true
+
+[lints]
+workspace = true
