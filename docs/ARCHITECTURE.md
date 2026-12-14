@@ -137,22 +137,18 @@ and `$0038`. Multiple reads in one frame must not advance the cursor twice.
 
 ### Save classification
 
-`SaveClassifier` classifies an optional 8,192-byte NES save-RAM image
-(`Option<&[u8]>`) into `StartupCondition` using a caller-supplied private
-7-byte header and wrapping 16-bit additive checksum bias (passed directly or
-derived at runtime from a known-valid save; neither parameter is committed or
-exposed by `Debug`). `None` boots as `InitialOrBadHeader`, and any length other
-than 8,192 returns `SaveError::InvalidLength`.
+`StartMachine::from_save` uses a [`SaveClassifier`](../crates/audible-core/src/save.rs)
+to choose the boot path. Supply the header and checksum bias directly, or
+derive them once with `from_valid_save` using a separately verified save for
+the same version. Calibrating on the candidate would make any 8,192-byte
+image pass. Both parameters stay private and are omitted from debug output.
 
-For an 8,192-byte image, bytes `1719..1726` (`0x06B7..0x06BE`) are checked
-against the expected header before the checksum; any mismatch yields
-`InitialOrBadHeader`. Otherwise, the wrapping `u16` sum of unsigned bytes over
-`1728..3838` (`0x06C0..0x0EFE`) and `4098..8050` (`0x1002..0x1F72`) plus the
-additive bias is compared against the little-endian `u16` at `1726..1728`
-(`0x06BE..0x06C0`), yielding `ValidExisting` on match and `CorruptedPayload`
-otherwise. Bytes in `0..1719`, `3838..4098`, and `8050..8192` are ignored.
-`StartMachine::from_save` wires this classifier directly into startup while
-`StartMachine::new` still accepts an explicit `StartupCondition`.
+A missing save or a header mismatch takes the initial boot path. With a
+matching header, the wrapping sum of the two protected spans plus the bias
+must match the stored little-endian checksum. A mismatch selects the longer
+recovery path. Wrong-sized images return `SaveError::InvalidLength` before
+a machine is created. Callers with an established `StartupCondition` can
+still use `StartMachine::new`.
 
 ### Startup timing
 

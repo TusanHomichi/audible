@@ -97,6 +97,10 @@ impl SaveClassifier {
     /// Derives an opaque classifier at runtime from a known-valid 8,192-byte
     /// save-RAM image without exposing its header bytes or checksum bias.
     ///
+    /// The caller must establish validity independently. Deriving the bias from
+    /// the very image being checked would make any correctly sized input pass.
+    /// Use the resulting classifier to check other saves for the same version.
+    ///
     /// # Errors
     ///
     /// Returns [`SaveError::InvalidLength`] if `save.len() != SAVE_RAM_LEN`.

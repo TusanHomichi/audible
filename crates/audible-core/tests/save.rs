@@ -11,13 +11,15 @@ const SYNTH_HEADER: [u8; SAVE_HEADER_LEN] = [0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6,
 const SYNTH_BIAS: u16 = 0x3579;
 
 fn synth_checksum(sram: &[u8; SAVE_RAM_LEN], bias: u16) -> u16 {
-    let mut sum = bias;
-    for span in SAVE_PROTECTED_SPANS {
-        for &b in &sram[span] {
-            sum = sum.wrapping_add(u16::from(b));
-        }
-    }
-    sum
+    // Use fixed offsets and a wide sum so a defect in the production ranges
+    // or in the per-byte wrapping arithmetic cannot change the fixture.
+    let payload: u32 = sram[1728..3838]
+        .iter()
+        .chain(&sram[4098..8050])
+        .copied()
+        .map(u32::from)
+        .sum();
+    (payload + u32::from(bias)) as u16
 }
 
 fn build_valid_save(header: [u8; SAVE_HEADER_LEN], bias: u16, fill: u8) -> [u8; SAVE_RAM_LEN] {
@@ -329,14 +331,7 @@ fn derived_classifier_opaque_debug_and_start_machine_integration() {
     for classifier in [explicit, derived] {
         let dbg = format!("{classifier:?}");
         assert_eq!(dbg, "SaveClassifier { .. }");
-        for byte in SYNTH_HEADER {
-            assert!(!dbg.contains(&byte.to_string()));
-            assert!(!dbg.contains(&format!("{byte:02x}")));
-            assert!(!dbg.contains(&format!("{byte:02X}")));
-        }
-        assert!(!dbg.contains(&SYNTH_BIAS.to_string()));
-        assert!(!dbg.contains(&format!("{SYNTH_BIAS:04x}")));
-        assert!(!dbg.contains(&format!("{SYNTH_BIAS:04X}")));
+        assert_eq!(format!("{classifier:#?}"), dbg);
     }
 
     let mut corrupted = valid;
@@ -378,4 +373,30 @@ fn derived_classifier_opaque_debug_and_start_machine_integration() {
             u64::from(POWER_ON_STALL_FRAMES) + u64::from(boot_polls) + 1
         );
     }
+}
+
+#[test]
+fn one_calibration_checks_new_payloads_and_rejects_another_format() {
+    let source = build_valid_save(SYNTH_HEADER, SYNTH_BIAS, 0x11);
+    let classifier = SaveClassifier::from_valid_save(&source).unwrap();
+    let mut next = build_valid_save(SYNTH_HEADER, SYNTH_BIAS, 0xff);
+    next[1800] = 0;
+    next[6000] = 17;
+    let checksum = synth_checksum(&next, SYNTH_BIAS);
+    write_checksum(&mut next, checksum);
+    assert_ne!(&source[1726..1728], &next[1726..1728]);
+    assert_eq!(
+        classifier.classify(Some(&next)),
+        Ok(StartupCondition::ValidExisting)
+    );
+    write_checksum(&mut next, checksum.wrapping_add(1));
+    assert_eq!(
+        classifier.classify(Some(&next)),
+        Ok(StartupCondition::CorruptedPayload)
+    );
+    next[1720] ^= 0x80;
+    assert_eq!(
+        classifier.classify(Some(&next)),
+        Ok(StartupCondition::InitialOrBadHeader)
+    );
 }
