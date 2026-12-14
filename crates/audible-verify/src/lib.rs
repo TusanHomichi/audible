@@ -2,8 +2,8 @@
 //!
 //! Keeps all `kit-oracle` dependencies outside dependency-free `audible-core`.
 //! Callers supply a reference [`WorkRam`] adapter with `Input = Pad`, a starting
-//! [`StartupCondition`] (or a [`StartCandidate`] built via
-//! [`StartCandidate::from_save`]), and a dense per-host-frame input stream.
+//! [`StartupCondition`] (or any [`Candidate`], such as [`StartCandidate`]), and
+//! a dense per-host-frame input stream.
 //!
 //! Verification drives both hosts one boundary at a time via
 //! [`kit_oracle::lockstep::by_boundary`] and [`kit_oracle::lockstep::run`],
@@ -357,11 +357,25 @@ impl<E: std::error::Error> std::error::Error for ObserveError<E> {}
 
 /// Error returned by [`verify`] and [`verify_candidate`].
 ///
+/// Defaults the candidate error type `C` to [`StartError`] so `VerifyError<E>`
+/// matches [`verify`] and [`StartCandidate`].
+///
 /// A mismatch is reported as
 /// `RunError::Observation(pos, ObserveError::Mismatch(mismatch))`, carrying the
 /// 1-based input ordinal, reference and candidate host frames in `pos`, and the
 /// mismatched field with exact expected/actual values in `mismatch`.
-pub type VerifyError<E> = RunError<E, StartError, ObserveError<E>>;
+pub type VerifyError<E, C = StartError> = RunError<E, C, ObserveError<E>>;
+
+/// Candidate [`EmulatorBackend`] observed at each host boundary by
+/// [`verify_candidate`].
+pub trait Candidate: EmulatorBackend<Input = Pad> {
+    /// Returns the candidate's current [`StartStage`], selecting which
+    /// reference work RAM cursor fields to compare at this boundary.
+    fn stage(&self) -> StartStage;
+
+    /// Returns the candidate's current typed [`Observation`].
+    fn observation(&self) -> Observation;
+}
 
 /// Candidate [`EmulatorBackend`] wrapping [`StartMachine`] with zero oracle feedback.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -423,6 +437,16 @@ impl EmulatorBackend for StartCandidate {
     }
 }
 
+impl Candidate for StartCandidate {
+    fn stage(&self) -> StartStage {
+        self.machine.stage()
+    }
+
+    fn observation(&self) -> Observation {
+        Observation::from_machine(&self.machine)
+    }
+}
+
 /// Inclusive boundaries on which the active cursor fields were checked.
 /// Position ordinals start at one for each call. Host frames keep their
 /// original anchors, including when a verification resumes mid-menu.
@@ -468,20 +492,21 @@ where
     verify_candidate(reference, &mut candidate, inputs)
 }
 
-/// Verifies an existing [`StartCandidate`] against `reference` across dense
+/// Verifies an existing [`Candidate`] against `reference` across dense
 /// per-host-frame `inputs` using [`lockstep::by_boundary`] and [`lockstep::run`].
 ///
 /// # Errors
 ///
 /// Stops on the first failure without advancing either host again and returns
 /// [`VerifyError`].
-pub fn verify_candidate<R>(
+pub fn verify_candidate<R, C>(
     reference: &mut R,
-    candidate: &mut StartCandidate,
+    candidate: &mut C,
     inputs: impl IntoIterator<Item = Pad>,
-) -> Result<Verified, VerifyError<R::Error>>
+) -> Result<Verified, VerifyError<R::Error, C::Error>>
 where
     R: WorkRam<Input = Pad>,
+    C: Candidate,
 {
     let mut ram = Vec::new();
     let mut active_cursor = None;
@@ -496,7 +521,7 @@ where
                 .work_ram(&mut ram)
                 .map_err(ObserveError::WorkRam)?;
             let actual = candidate.observation();
-            let expected = Observation::from_work_ram(&ram, candidate.machine().stage()).ok_or(
+            let expected = Observation::from_work_ram(&ram, candidate.stage()).ok_or(
                 ObserveError::WorkRamTooShort {
                     actual: ram.len(),
                     min: WORK_RAM_MIN_LEN,
@@ -520,7 +545,7 @@ where
     Ok(Verified {
         position,
         active_cursor,
-        stage: candidate.machine().stage(),
+        stage: candidate.stage(),
         observation: candidate.observation(),
     })
 }

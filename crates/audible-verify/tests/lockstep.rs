@@ -5,7 +5,7 @@ use audible_core::{
     SAVE_RAM_LEN, SaveClassifier, StartError, StartStage, StartupCondition,
 };
 use audible_verify::{
-    CursorObservation, CursorSpan, Mismatch, Observation, ObserveError, StartCandidate,
+    Candidate, CursorObservation, CursorSpan, Mismatch, Observation, ObserveError, StartCandidate,
     WORK_RAM_CURSOR_INDEX, WORK_RAM_CURSOR_REPEAT_TIMER, WORK_RAM_CURSOR_SPRITE_Y, WORK_RAM_HELD,
     WORK_RAM_MIN_LEN, WORK_RAM_NMI_CLOCK, WORK_RAM_PRESSED, verify, verify_candidate,
 };
@@ -902,5 +902,169 @@ fn segmented_verification_reports_only_the_cursor_fields_observed_in_each_call()
         Some(CursorObservation::Exited {
             sprite_y: CURSOR_SPRITE_Y_HIDDEN
         })
+    );
+}
+
+#[test]
+fn custom_candidate_interface_propagates_observations_and_candidate_faults() {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum CustomError {
+        Start(StartError),
+        Injected,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum CustomFault {
+        None,
+        FailAt(u64),
+        SkipHostStepAt(u64),
+        DriftCursorIndexAt(u64),
+    }
+
+    struct CustomCandidate {
+        inner: StartCandidate,
+        steps: u64,
+        fault: CustomFault,
+    }
+
+    impl CustomCandidate {
+        fn new(condition: StartupCondition, fault: CustomFault) -> Self {
+            Self {
+                inner: StartCandidate::new(condition),
+                steps: 0,
+                fault,
+            }
+        }
+    }
+
+    impl EmulatorBackend for CustomCandidate {
+        type Input = Pad;
+        type Error = CustomError;
+
+        fn identity(&self) -> Identity<'_> {
+            Identity {
+                producer: "custom-candidate",
+                boundary: "host frame",
+            }
+        }
+
+        fn host_frame(&self) -> u64 {
+            self.inner.host_frame()
+        }
+
+        fn advance(&mut self, input: &Pad) -> Result<(), Self::Error> {
+            let next = self.steps + 1;
+            self.steps = next;
+            match self.fault {
+                CustomFault::FailAt(f) if f == next => Err(CustomError::Injected),
+                CustomFault::SkipHostStepAt(f) if f == next => Ok(()),
+                _ => self.inner.advance(input).map_err(CustomError::Start),
+            }
+        }
+    }
+
+    impl Candidate for CustomCandidate {
+        fn stage(&self) -> StartStage {
+            self.inner.stage()
+        }
+
+        fn observation(&self) -> Observation {
+            let mut obs = self.inner.observation();
+            if let CustomFault::DriftCursorIndexAt(f) = self.fault
+                && f == self.steps
+                && let Some(CursorObservation::Active {
+                    index,
+                    repeat_timer,
+                    sprite_y,
+                }) = obs.cursor
+            {
+                obs.cursor = Some(CursorObservation::Active {
+                    index: (index + 1) % 4,
+                    repeat_timer,
+                    sprite_y,
+                });
+            }
+            obs
+        }
+    }
+
+    let (tape, entry, t_menu) = full_dense_tape(13);
+    let len = tape.len() as u64;
+
+    // Positive: custom Candidate matches SyntheticNes with exact CursorSpan.
+    let mut reference = SyntheticNes::new(13).with_anchor(5);
+    let mut candidate = CustomCandidate::new(StartupCondition::ValidExisting, CustomFault::None);
+    let verified =
+        verify_candidate(&mut reference, &mut candidate, tape.clone()).expect("custom matches");
+    assert_eq!(
+        verified.position,
+        Position {
+            input: len,
+            reference: 5 + len,
+            candidate: len,
+        }
+    );
+    assert_eq!(
+        verified.active_cursor,
+        Some(CursorSpan {
+            first: Position {
+                input: entry as u64 + 1,
+                reference: 5 + entry as u64 + 1,
+                candidate: entry as u64 + 1,
+            },
+            last: Position {
+                input: len - 1,
+                reference: 5 + len - 1,
+                candidate: len - 1,
+            },
+        })
+    );
+    assert_eq!(verified.stage, StartStage::Selected { selected: 3 });
+
+    // Negative: custom candidate error propagates as Fault::Backend.
+    let mut r_err = SyntheticNes::new(13);
+    let mut c_err = CustomCandidate::new(StartupCondition::ValidExisting, CustomFault::FailAt(7));
+    assert_eq!(
+        verify_candidate(&mut r_err, &mut c_err, tape.clone()).unwrap_err(),
+        RunError::Candidate(7, Fault::Backend(CustomError::Injected))
+    );
+
+    // Negative: missing candidate host step fails closed with Fault::HostStep.
+    let mut r_skip = SyntheticNes::new(13);
+    let mut c_skip = CustomCandidate::new(
+        StartupCondition::ValidExisting,
+        CustomFault::SkipHostStepAt(9),
+    );
+    assert_eq!(
+        verify_candidate(&mut r_skip, &mut c_skip, tape.clone()).unwrap_err(),
+        RunError::Candidate(
+            9,
+            Fault::HostStep {
+                before: 8,
+                after: 8,
+            }
+        )
+    );
+
+    // Negative: candidate cursor drift is caught at the exact active menu frame.
+    let first_menu_frame = (t_menu + 1) as u64;
+    let mut r_drift = SyntheticNes::new(13);
+    let mut c_drift = CustomCandidate::new(
+        StartupCondition::ValidExisting,
+        CustomFault::DriftCursorIndexAt(first_menu_frame),
+    );
+    assert_eq!(
+        verify_candidate(&mut r_drift, &mut c_drift, tape).unwrap_err(),
+        RunError::Observation(
+            Position {
+                input: first_menu_frame,
+                reference: first_menu_frame,
+                candidate: first_menu_frame,
+            },
+            ObserveError::Mismatch(Mismatch::CursorIndex {
+                expected: 1,
+                actual: 2,
+            })
+        )
     );
 }
