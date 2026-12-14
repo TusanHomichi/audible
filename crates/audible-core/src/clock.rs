@@ -4,8 +4,8 @@ use crate::pad::Pad;
 
 /// Whether a host frame executed the polled NMI input tick or stalled.
 ///
-/// Poll and stall timing is caller-supplied until boot and screen-load stall
-/// rules are independently derived.
+/// [`crate::StartMachine`] chooses this for the startup sequence. Callers driving
+/// a [`PadClock`] directly can supply their own schedule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ClockStep {
     /// Unpolled host frame (boot or load stall): the 8-bit NMI clock, held

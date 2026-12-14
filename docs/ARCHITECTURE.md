@@ -117,9 +117,9 @@ beside crates.io and permissive licences only.
 ## 4. Core Simulation (M2)
 
 [`audible-core`](../crates/audible-core/src/lib.rs) has no dependencies.
-It models Player 1 input and the first four-choice cursor. The caller
-supplies poll timing and menu entry. Destination screens, Player 2 and
-video timing remain outside this model.
+It models Player 1 input, the verified power-on to first four-choice menu
+startup flow, and the four-choice cursor. Destination screens, Player 2, raw
+save checksum derivation, and video timing remain outside this model.
 
 ### Sampling
 
@@ -133,6 +133,39 @@ In local black-box checks, count a host frame with one or more controller
 latches as one poll and a frame with no latches as a stall. Check the
 resulting tick, held mask and edges against work RAM at `$0030`, `$0035`
 and `$0038`. Multiple reads in one frame must not advance the cursor twice.
+
+### Startup timing
+
+Give `StartMachine` the starting save condition and one Player 1 button
+mask per host frame. The machine determines whether to poll. This lets
+a verification run compare its decisions with independent controller
+latches without reading the emulator to advance the simulation.
+
+The first five frames stall. Boot then polls for the duration below and
+stalls once more. Frame numbers start at zero.
+
+| Starting save condition | Boot polls | Final boot stall |
+| --- | ---: | ---: |
+| Missing, blank or invalid header | 42 | 47 |
+| Valid header with damaged payload | 54 | 59 |
+| Valid existing save | 13 | 18 |
+
+With a valid save, changing buttons during boot can shift the last stall.
+The model accepts at most one uninterrupted press of a fixed button mask
+during those 13 polls. It reports further changes as an error.
+
+Count intro frames from the final boot stall. A new A, B, Select or Start
+press can skip the intro from frame 6 onward. Without a skip the intro
+stalls on frames 514, 848, 850, 1605, 1750 and 1751. Frame 1879 enters
+the unsupported demo path.
+
+A skip advances through one poll and two stalls before the title screen.
+The title ignores the first eight polls, then accepts a fresh A or Start
+press. Holding exactly B and Left selects an unsupported alternate path.
+Pressing both while another button stays held leaves the title active.
+After title confirmation, frames 122 and 124 stall. The cursor appears on frame 131
+and accepts input on frame 132. Unsupported inputs and transitions leave
+the state and clock unchanged.
 
 ### Menu navigation
 

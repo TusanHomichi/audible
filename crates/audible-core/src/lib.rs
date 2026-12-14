@@ -1,25 +1,43 @@
-//! Deterministic controller sampling and menu navigation for Audible.
+//! Controller sampling and menu navigation for Audible.
 //!
-//! Use [`PadClock`] to sample [`Pad`] once on a polled frame. Supply
-//! [`ClockStep::Stall`] on frames without a poll. Feed the resulting
-//! [`PadSample`] to [`FourChoiceCursor`] while the menu is active.
-//! The caller decides when the menu starts and where a selection leads.
+//! [`StartMachine`] takes the initial save condition and one [`Pad`] per host
+//! frame through the first menu selection. For a custom polling schedule,
+//! use [`PadClock`] and [`FourChoiceCursor`] directly.
 //!
 //! ```
-//! use audible_core::{CursorEvent, FourChoiceCursor, Pad, PadClock};
+//! use audible_core::{
+//!     CursorEvent, Pad, StartEvent, StartMachine, StartStage, StartupCondition,
+//! };
 //!
-//! let mut clock = PadClock::new();
-//! let mut cursor = FourChoiceCursor::new();
-//! cursor.step(clock.poll(Pad::DOWN))?;
-//! cursor.step(clock.stall())?;
-//! let event = cursor.step(clock.poll(Pad::A))?;
-//! assert_eq!(event, CursorEvent::Exited { selected: 1 });
-//! # Ok::<(), audible_core::CursorError>(())
+//! let mut machine = StartMachine::new(StartupCondition::InitialOrBadHeader);
+//! while machine.stage() != StartStage::Intro {
+//!     machine.step(Pad::EMPTY)?;
+//! }
+//! // Intro skip is accepted from stage offset +6 onward.
+//! for _ in 0..5 {
+//!     machine.step(Pad::EMPTY)?;
+//! }
+//! assert_eq!(machine.step(Pad::START)?.event, StartEvent::IntroSkipped);
+//! while machine.stage() != StartStage::Title {
+//!     machine.step(Pad::EMPTY)?;
+//! }
+//! // Title confirm is accepted after 8 lockout polls.
+//! for _ in 0..8 {
+//!     machine.step(Pad::EMPTY)?;
+//! }
+//! assert_eq!(machine.step(Pad::START)?.event, StartEvent::TitleConfirmed);
+//! while machine.stage() != StartStage::Menu {
+//!     machine.step(Pad::EMPTY)?;
+//! }
+//! let exit = machine.step(Pad::A | Pad::DOWN)?;
+//! assert_eq!(exit.event, StartEvent::Menu(CursorEvent::Exited { selected: 1 }));
+//! # Ok::<(), audible_core::StartError>(())
 //! ```
 
 pub mod clock;
 pub mod menu;
 pub mod pad;
+pub mod start;
 
 pub use clock::{ClockStep, PadClock, PadSample};
 pub use menu::{
@@ -27,6 +45,13 @@ pub use menu::{
     CursorEvent, FourChoiceCursor, REPEAT_INITIAL_TICKS, REPEAT_INTERVAL_TICKS,
 };
 pub use pad::Pad;
+pub use start::{
+    BOOT_POLLS_CORRUPTED_PAYLOAD, BOOT_POLLS_INITIAL_OR_BAD_HEADER, BOOT_POLLS_VALID_EXISTING,
+    INTRO_DEMO_ENTRY_OFFSET, INTRO_NATURAL_STALL_OFFSETS, INTRO_SKIP_ACCEPT_OFFSET,
+    INTRO_SKIP_TRANSITION_FRAMES, POWER_ON_STALL_FRAMES, StartError, StartEvent, StartMachine,
+    StartStage, StartStep, StartupCondition, TITLE_LOCKOUT_TICKS, TITLE_TO_MENU_FRAMES,
+    TITLE_TO_MENU_STALL_OFFSETS,
+};
 
 #[cfg(test)]
 mod tests {
