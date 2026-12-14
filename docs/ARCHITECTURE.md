@@ -117,9 +117,10 @@ beside crates.io and permissive licences only.
 ## 4. Core Simulation (M2)
 
 [`audible-core`](../crates/audible-core/src/lib.rs) has no dependencies.
-It models Player 1 input, the verified power-on to first four-choice menu
-startup flow, and the four-choice cursor. Destination screens, Player 2, raw
-save checksum derivation, and video timing remain outside this model.
+It models Player 1 input, save-RAM startup classification, the verified
+power-on to first four-choice menu startup flow, and the four-choice cursor.
+Destination screens, Player 2, save-file decoding, and video timing remain
+outside this model.
 
 ### Sampling
 
@@ -133,6 +134,25 @@ In local black-box checks, count a host frame with one or more controller
 latches as one poll and a frame with no latches as a stall. Check the
 resulting tick, held mask and edges against work RAM at `$0030`, `$0035`
 and `$0038`. Multiple reads in one frame must not advance the cursor twice.
+
+### Save classification
+
+`SaveClassifier` classifies an optional 8,192-byte NES save-RAM image
+(`Option<&[u8]>`) into `StartupCondition` using a caller-supplied private
+7-byte header and wrapping 16-bit additive checksum bias (passed directly or
+derived at runtime from a known-valid save; neither parameter is committed or
+exposed by `Debug`). `None` boots as `InitialOrBadHeader`, and any length other
+than 8,192 returns `SaveError::InvalidLength`.
+
+For an 8,192-byte image, bytes `1719..1726` (`0x06B7..0x06BE`) are checked
+against the expected header before the checksum; any mismatch yields
+`InitialOrBadHeader`. Otherwise, the wrapping `u16` sum of unsigned bytes over
+`1728..3838` (`0x06C0..0x0EFE`) and `4098..8050` (`0x1002..0x1F72`) plus the
+additive bias is compared against the little-endian `u16` at `1726..1728`
+(`0x06BE..0x06C0`), yielding `ValidExisting` on match and `CorruptedPayload`
+otherwise. Bytes in `0..1719`, `3838..4098`, and `8050..8192` are ignored.
+`StartMachine::from_save` wires this classifier directly into startup while
+`StartMachine::new` still accepts an explicit `StartupCondition`.
 
 ### Startup timing
 

@@ -5,14 +5,17 @@
 //! stage. [`PadClock`] holds the last sample during stalls. [`FourChoiceCursor`]
 //! takes over on the first frame after [`StartEvent::MenuEntered`].
 //!
-//! Callers classify save storage before boot. See [`StartError`] for inputs
-//! and transitions outside the measured sequence.
+//! Callers can supply [`StartupCondition`] directly via [`StartMachine::new`] or
+//! classify an optional 8,192-byte save-RAM image with [`crate::SaveClassifier`]
+//! and [`StartMachine::from_save`]. See [`StartError`] for inputs and transitions
+//! outside the measured sequence.
 
 use std::fmt;
 
 use crate::clock::{ClockStep, PadClock, PadSample};
 use crate::menu::{CursorEvent, FourChoiceCursor};
 use crate::pad::Pad;
+use crate::save::{SaveClassifier, SaveError};
 
 /// Consecutive unpolled frames immediately after power-on (`t = 0..=4`).
 pub const POWER_ON_STALL_FRAMES: u8 = 5;
@@ -53,8 +56,9 @@ const TITLE_ALT_BRANCH_MASK: Pad = Pad::B.union(Pad::LEFT);
 
 /// Save-storage classification at power-on.
 ///
-/// The caller supplies the pre-boot storage class directly; raw save-RAM parsing
-/// and exact checksum derivation remain outside this state machine.
+/// Pass a known condition directly to [`StartMachine::new`], or classify an
+/// optional 8,192-byte save-RAM image with [`SaveClassifier`] and
+/// [`StartMachine::from_save`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StartupCondition {
     /// Absent, blank (`0x00`/`0xFF`), or invalid 7-byte header save storage.
@@ -305,6 +309,19 @@ impl StartMachine {
             clock: PadClock::new(),
             state: StageState::PowerOn { stalls_done: 0 },
         }
+    }
+
+    /// Creates a power-on state machine by classifying an optional 8,192-byte
+    /// save-RAM image with `classifier`.
+    ///
+    /// `None` boots under [`StartupCondition::InitialOrBadHeader`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SaveError::InvalidLength`] when `save` is `Some(bytes)` with
+    /// length other than [`crate::SAVE_RAM_LEN`] (`8,192`).
+    pub fn from_save(save: Option<&[u8]>, classifier: &SaveClassifier) -> Result<Self, SaveError> {
+        Ok(Self::new(classifier.classify(save)?))
     }
 
     /// Resets the state machine to power-on under `condition`.

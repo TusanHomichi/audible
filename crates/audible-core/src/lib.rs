@@ -1,7 +1,10 @@
-//! Controller sampling and menu navigation for Audible.
+//! Controller sampling, save-RAM startup classification, and menu navigation
+//! for Audible.
 //!
-//! [`StartMachine`] takes the initial save condition and one [`Pad`] per host
-//! frame through the first menu selection. For a custom polling schedule,
+//! [`StartMachine`] takes either an explicit [`StartupCondition`] via
+//! [`StartMachine::new`] or an optional 8,192-byte save image classified by
+//! [`SaveClassifier`] via [`StartMachine::from_save`], then one [`Pad`] per
+//! host frame through the first menu selection. For a custom polling schedule,
 //! use [`PadClock`] and [`FourChoiceCursor`] directly.
 //!
 //! ```
@@ -37,6 +40,7 @@
 pub mod clock;
 pub mod menu;
 pub mod pad;
+pub mod save;
 pub mod start;
 
 pub use clock::{ClockStep, PadClock, PadSample};
@@ -45,6 +49,10 @@ pub use menu::{
     CursorEvent, FourChoiceCursor, REPEAT_INITIAL_TICKS, REPEAT_INTERVAL_TICKS,
 };
 pub use pad::Pad;
+pub use save::{
+    SAVE_CHECKSUM_RANGE, SAVE_HEADER_LEN, SAVE_HEADER_RANGE, SAVE_PROTECTED_SPANS, SAVE_RAM_LEN,
+    SaveClassifier, SaveError,
+};
 pub use start::{
     BOOT_POLLS_CORRUPTED_PAYLOAD, BOOT_POLLS_INITIAL_OR_BAD_HEADER, BOOT_POLLS_VALID_EXISTING,
     INTRO_DEMO_ENTRY_OFFSET, INTRO_NATURAL_STALL_OFFSETS, INTRO_SKIP_ACCEPT_OFFSET,
