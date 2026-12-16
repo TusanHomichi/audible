@@ -38,7 +38,9 @@ The command checks the adapter and compares the pixels with the input
 clock's expected state.
 
 Use `--dump-ppm PATH` to save the final 24×16 diagnostic image to a new
-file. Its coloured blocks encode the clock and cursor values.
+file. Its coloured blocks encode the clock and cursor values. The shared
+writer requires a filesystem with hard links and reserves filenames
+beginning with `.kit-evidence-` for work in progress.
 
 ## Import your cartridge
 
