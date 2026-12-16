@@ -772,3 +772,58 @@ fn cli_reports_the_selected_row_and_leaves_existing_files_untouched() {
     assert_eq!(fs::read(&output).unwrap(), bytes);
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }
+
+#[test]
+fn cli_refuses_staging_names_and_dangling_output_links() {
+    use std::{fs, process::Command};
+
+    let dir = tempfile::tempdir().unwrap();
+    let dump = |name| {
+        Command::new(env!("CARGO_BIN_EXE_audible-client"))
+            .args(["--mode", "inert", "--dump-ppm", name])
+            .current_dir(dir.path())
+            .output()
+            .unwrap()
+    };
+    let clash = dump(".KIT-evidence-output.ppm");
+    assert!(!clash.status.success());
+    assert!(String::from_utf8_lossy(&clash.stderr).contains("reserved staging name"));
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+
+    #[cfg(unix)]
+    {
+        let link = dir.path().join("probe.ppm");
+        std::os::unix::fs::symlink("missing.ppm", &link).unwrap();
+        assert!(!dump("probe.ppm").status.success());
+        assert_eq!(
+            fs::read_link(link).unwrap(),
+            std::path::Path::new("missing.ppm")
+        );
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_restrictive_umask_still_leaves_the_probe_readable_by_its_owner() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::{fs, process::Command};
+
+    let dir = tempfile::tempdir().unwrap();
+    let run = Command::new("sh")
+        .args(["-ec", r#"umask 0777; exec "$@""#, "probe"])
+        .arg(env!("CARGO_BIN_EXE_audible-client"))
+        .args(["--mode", "inert", "--dump-ppm", "probe.ppm"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{run:?}");
+    let output = dir.path().join("probe.ppm");
+    assert_eq!(
+        fs::metadata(&output).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let bytes = fs::read(output).unwrap();
+    decode_probe(bytes.strip_prefix(b"P6\n24 16\n255\n").unwrap()).unwrap();
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+}

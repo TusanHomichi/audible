@@ -1,8 +1,7 @@
 //! `audible-client`: synthetic input and telemetry-probe readback diagnostic CLI
 //! for Audible's startup clock on `kit-bevy-host`.
 
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use audible_client::probe::encode_ppm;
@@ -145,17 +144,7 @@ fn run(cli: CliArgs) -> Result<(), String> {
 
     if let Some(path) = cli.dump_ppm {
         let ppm = encode_ppm(&report.final_rgb24).map_err(|err| err.to_string())?;
-        let parent = path
-            .parent()
-            .filter(|dir| !dir.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        tempfile::NamedTempFile::new_in(parent)
-            .and_then(|mut file| {
-                file.write_all(&ppm)?;
-                file.persist_noclobber(&path)?;
-                Ok(())
-            })
-            .map_err(|err| format!("{}: {err}", path.display()))?;
+        kit_io::publish_new(&path, &ppm).map_err(|err| format!("{}: {err}", path.display()))?;
         println!("wrote synthetic telemetry probe PPM to {}", path.display());
     }
     Ok(())
