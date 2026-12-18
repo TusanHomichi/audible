@@ -13,15 +13,73 @@
   # with builtins.fetchGit, so the gate stays offline once evaluated.
   outputs =
     { self, burrow }:
-    burrow.lib.project {
-      inherit self;
-      rust = {
-        nativeBuildInputs = pkgs: [ pkgs.pkg-config ];
-        # The client's lavapipe integration tests also need a Vulkan adapter.
-        # Run them in the same sandbox after the normal suite so they reuse the
-        # binaries Cargo built, leaving opt-in retail ROM and oracle checks out.
-        testInputs = pkgs: [
-          (pkgs.makeSetupHook { name = "audible-software-vulkan"; } (
+    let
+      project = burrow.lib.project {
+        inherit self;
+        rust = {
+          nativeBuildInputs = pkgs: [ pkgs.pkg-config ];
+          # audible-schema/tests/verification.rs checks workspace test targets via `cargo metadata`.
+          readsTests = [ "audible-schema" ];
+          buildInputs = pkgs: [
+            pkgs.alsa-lib
+            pkgs.libxkbcommon
+            pkgs.udev
+            pkgs.vulkan-loader
+            pkgs.wayland
+          ];
+        };
+        packages = pkgs: [
+          pkgs.lychee
+          pkgs.mold
+          pkgs.cargo-deny
+        ];
+        checks = pkgs: {
+          links = pkgs.runCommand "links" { nativeBuildInputs = [ pkgs.lychee ]; } ''
+            export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
+            cd ${self}
+            lychee --offline --no-progress --include-fragments \
+              --root-dir "$PWD" \
+              './**/*.md'
+            touch $out
+          '';
+          # cargo-deny reads `cargo metadata`, which needs every crate's
+          # manifest: the vendored sources (registry and git) stand in for
+          # the network, so the check runs offline in the sandbox.
+          deny =
+            let
+              vendored = (burrow.inputs.crane.mkLib pkgs).vendorCargoDeps { src = self; };
+            in
+            pkgs.runCommand "deny"
+              {
+                nativeBuildInputs = [
+                  pkgs.cargo
+                  pkgs.cargo-deny
+                ];
+                passthru.testFiles = [ ];
+              }
+              ''
+                export HOME=$TMPDIR CARGO_HOME=$TMPDIR/cargo
+                mkdir -p $CARGO_HOME
+                cp ${vendored}/config.toml $CARGO_HOME/config.toml
+                cp -r ${self} $TMPDIR/src
+                chmod -R u+w $TMPDIR/src
+                cd $TMPDIR/src
+                cargo deny --offline --frozen check licenses sources
+                touch $out
+              '';
+        };
+      };
+    in
+    project
+    // {
+      checks = builtins.mapAttrs (
+        system: checks:
+        let
+          pkgs = burrow.inputs.nixpkgs.legacyPackages.${system};
+          # The client's lavapipe integration tests also need a Vulkan adapter.
+          # Run them in the same sandbox after the normal suite so they reuse the
+          # binaries Cargo built, leaving opt-in retail ROM and oracle checks out.
+          softwareVulkan = pkgs.makeSetupHook { name = "audible-software-vulkan"; } (
             pkgs.writeText "audible-software-vulkan.sh" ''
               audibleDisplayTests() (
                 unset DISPLAY WAYLAND_DISPLAY WGPU_ADAPTER_NAME WGPU_ADAPTER_NAME_SECONDARY
@@ -31,62 +89,20 @@
                 export VK_DRIVER_FILES="${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.${pkgs.stdenv.hostPlatform.parsed.cpu.name}.json"
                 export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath [ pkgs.vulkan-loader ]}"
                 test -r "$VK_DRIVER_FILES"
-                if [ -f crates/audible-client/Cargo.toml ]; then
-                  cargoWithProfile test --locked --offline -p audible-client --test lavapipe \
-                    -- --ignored --test-threads=1
-                fi
+                cargoWithProfile test --locked --offline -p audible-client --test lavapipe \
+                  -- --ignored --test-threads=1
               )
               postCheckHooks+=(audibleDisplayTests)
             ''
-          ))
-        ];
-        buildInputs = pkgs: [
-          pkgs.alsa-lib
-          pkgs.libxkbcommon
-          pkgs.udev
-          pkgs.vulkan-loader
-          pkgs.wayland
-        ];
-      };
-      packages = pkgs: [
-        pkgs.lychee
-        pkgs.mold
-        pkgs.cargo-deny
-      ];
-      checks = pkgs: {
-        links = pkgs.runCommand "links" { nativeBuildInputs = [ pkgs.lychee ]; } ''
-          export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
-          cd ${self}
-          lychee --offline --no-progress --include-fragments \
-            --root-dir "$PWD" \
-            './**/*.md'
-          touch $out
-        '';
-        # cargo-deny reads `cargo metadata`, which needs every crate's
-        # manifest: the vendored sources (registry and git) stand in for
-        # the network, so the check runs offline in the sandbox.
-        deny =
-          let
-            vendored = (burrow.inputs.crane.mkLib pkgs).vendorCargoDeps { src = self; };
-          in
-          pkgs.runCommand "deny"
-            {
-              nativeBuildInputs = [
-                pkgs.cargo
-                pkgs.cargo-deny
-              ];
-              passthru.testFiles = [ ];
-            }
-            ''
-              export HOME=$TMPDIR CARGO_HOME=$TMPDIR/cargo
-              mkdir -p $CARGO_HOME
-              cp ${vendored}/config.toml $CARGO_HOME/config.toml
-              cp -r ${self} $TMPDIR/src
-              chmod -R u+w $TMPDIR/src
-              cd $TMPDIR/src
-              cargo deny --offline --frozen check licenses sources
-              touch $out
-            '';
-      };
+          );
+        in
+        assert builtins.hasAttr "rust-test-audible-client" checks;
+        checks
+        // {
+          rust-test-audible-client = checks.rust-test-audible-client.overrideAttrs (old: {
+            nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ softwareVulkan ];
+          });
+        }
+      ) project.checks;
     };
 }
