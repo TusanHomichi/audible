@@ -1,0 +1,91 @@
+{
+  "conary": "note v1",
+  "change": "4nemr3cg2jv398p1803c8b3da3",
+  "repo": {
+    "owner": "TusanHomichi",
+    "name": "audible"
+  },
+  "pr": 18,
+  "url": "https://github.com/TusanHomichi/audible/pull/18",
+  "summary": "ci: update burrow workflow and house action pins",
+  "task": null,
+  "author": {
+    "kind": "person",
+    "login": "TusanHomichi",
+    "id": 41281403,
+    "session": null
+  },
+  "landing": {
+    "revision": "a8234dba363a4f56454dce6485aaa6344676f4ceee44c6fbd98f340229dda858",
+    "before": "acccee1cac56a2fed153d3fc1c173dfb90ae667f",
+    "after": "aecf9270f697b7731594687c22e4db9679fad6e7",
+    "by": {
+      "kind": "merge",
+      "login": "TusanHomichi",
+      "id": 41281403
+    },
+    "at": 1797554998000
+  },
+  "evidence": [
+    {
+      "kind": "ci",
+      "check": "check / plan",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50186024324/job/154770943711"
+    },
+    {
+      "kind": "ci",
+      "check": "check / commits",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50186024324/job/154770856422"
+    },
+    {
+      "kind": "ci",
+      "check": "check / lane into main",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50186024324/job/154770856044"
+    },
+    {
+      "kind": "ci",
+      "check": "house",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50186022807/job/154770850241"
+    },
+    {
+      "kind": "ci",
+      "check": "house/title (#18)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50186022807"
+    },
+    {
+      "kind": "ci",
+      "check": "house/file-size (#18)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50186022807"
+    },
+    {
+      "kind": "ci",
+      "check": "house/branch (#18)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50186022807"
+    },
+    {
+      "kind": "ci",
+      "check": "house/mention (#18)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50186022807"
+    },
+    {
+      "kind": "ci",
+      "check": "check / check",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50186024324/job/154802331655"
+    },
+    {
+      "kind": "ci",
+      "check": "check / leg 1 of 1",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50186024324/job/154772882074"
+    }
+  ]
+}

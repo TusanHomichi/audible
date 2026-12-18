@@ -1,0 +1,127 @@
+{
+  "conary": "note v1",
+  "change": "1efmkbe0zcnhkbd5gds3cjdmbp",
+  "repo": {
+    "owner": "TusanHomichi",
+    "name": "audible"
+  },
+  "pr": 21,
+  "url": "https://github.com/TusanHomichi/audible/pull/21",
+  "summary": "ci: enable path-filtered codeql and update burrow pin",
+  "task": null,
+  "author": {
+    "kind": "person",
+    "login": "TusanHomichi",
+    "id": 41281403,
+    "session": null
+  },
+  "landing": {
+    "revision": "b1c797c89d4c6e4542377a5be0ce167fa0cba7f8d3a054822a359f1327a1c3e2",
+    "before": "25a0e5d17e1448b83b5f1412cbe03ce7695b6bb7",
+    "after": "c728ad11937c1c7584364a2a24432d1a37b98909",
+    "by": {
+      "kind": "merge",
+      "login": "TusanHomichi",
+      "id": 41281403
+    },
+    "at": 1797580786000
+  },
+  "evidence": [
+    {
+      "kind": "ci",
+      "check": "CodeQL",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/runs/154981594461"
+    },
+    {
+      "kind": "ci",
+      "check": "codeql / analyze (actions)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50249497238/job/154981351598"
+    },
+    {
+      "kind": "ci",
+      "check": "check / plan",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50249497170/job/154981251878"
+    },
+    {
+      "kind": "ci",
+      "check": "check / lane into main",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50249497170/job/154981145791"
+    },
+    {
+      "kind": "ci",
+      "check": "check / commits",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50249497170/job/154981145468"
+    },
+    {
+      "kind": "ci",
+      "check": "codeql / pick",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50249497238/job/154981145308"
+    },
+    {
+      "kind": "ci",
+      "check": "house",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50249496566/job/154981142892"
+    },
+    {
+      "kind": "ci",
+      "check": "house/title (#21)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50249496566"
+    },
+    {
+      "kind": "ci",
+      "check": "house/file-size (#21)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50249496566"
+    },
+    {
+      "kind": "ci",
+      "check": "house/branch (#21)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50249496566"
+    },
+    {
+      "kind": "ci",
+      "check": "house/mention (#21)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50249496566"
+    },
+    {
+      "kind": "ci",
+      "check": "check / check",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50249497170/job/154991016213"
+    },
+    {
+      "kind": "ci",
+      "check": "check / leg 3 of 4",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50249497170/job/154982284440"
+    },
+    {
+      "kind": "ci",
+      "check": "check / leg 2 of 4",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50249497170/job/154982284439"
+    },
+    {
+      "kind": "ci",
+      "check": "check / leg 1 of 4",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50249497170/job/154982284389"
+    },
+    {
+      "kind": "ci",
+      "check": "check / leg 4 of 4",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50249497170/job/154982284350"
+    }
+  ]
+}

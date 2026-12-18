@@ -1,0 +1,121 @@
+{
+  "conary": "note v1",
+  "change": "51gt0jczfxme256ze2wtda22ff",
+  "repo": {
+    "owner": "TusanHomichi",
+    "name": "audible"
+  },
+  "pr": 6,
+  "url": "https://github.com/TusanHomichi/audible/pull/6",
+  "summary": "schema: attribute the shared name budget to the pack that exceeded it",
+  "task": "TusanHomichi/PSIV#885",
+  "author": {
+    "kind": "person",
+    "login": "TusanHomichi",
+    "id": 41281403,
+    "session": null
+  },
+  "landing": {
+    "revision": "97405e0b0d47319e4a8a669929ee37594dc5eb6d2dd3ce81b2a5ea5ad9452eb8",
+    "before": "945f03c23b2c8a43ea7dc6271b5c106b3527ed78",
+    "after": "371f383da290a387d8c399f3753226d1cb78bc74",
+    "by": {
+      "kind": "merge",
+      "login": "TusanHomichi",
+      "id": 41281403
+    },
+    "at": 1797176266000
+  },
+  "evidence": [
+    {
+      "kind": "ci",
+      "check": "check / check",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/49127372011/job/151124717960"
+    },
+    {
+      "kind": "ci",
+      "check": "check / leg 1 of 1",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/49127372011/job/151123028542"
+    },
+    {
+      "kind": "ci",
+      "check": "check / plan",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/49127372011/job/151122257489"
+    },
+    {
+      "kind": "ci",
+      "check": "check / commits",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/49127372011/job/151122197991"
+    },
+    {
+      "kind": "ci",
+      "check": "check / lane into main",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/49127372011/job/151122197916"
+    },
+    {
+      "kind": "ci",
+      "check": "check / negative",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/49127372011/job/151122197714"
+    },
+    {
+      "kind": "ci",
+      "check": "house",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/49127371359/job/151122195069"
+    },
+    {
+      "kind": "ci",
+      "check": "house/title (#6)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/49127371359"
+    },
+    {
+      "kind": "ci",
+      "check": "house/rust-first (#6)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/49127371359"
+    },
+    {
+      "kind": "ci",
+      "check": "house/timers (#6)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/49127371359"
+    },
+    {
+      "kind": "ci",
+      "check": "house/file-size (#6)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/49127371359"
+    },
+    {
+      "kind": "ci",
+      "check": "house/guide-size (#6)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/49127371359"
+    },
+    {
+      "kind": "ci",
+      "check": "house/model-names (#6)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/49127371359"
+    },
+    {
+      "kind": "ci",
+      "check": "house/branch (#6)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/49127371359"
+    },
+    {
+      "kind": "ci",
+      "check": "house/mention (#6)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/49127371359"
+    }
+  ]
+}
