@@ -1,0 +1,73 @@
+{
+  "conary": "note v1",
+  "change": "07r31gyk4fg5npcx55paxe2e38",
+  "repo": {
+    "owner": "TusanHomichi",
+    "name": "audible"
+  },
+  "pr": 23,
+  "url": "https://github.com/TusanHomichi/audible/pull/23",
+  "summary": "docs: align docs with native ci and bump house pin",
+  "task": null,
+  "author": {
+    "kind": "person",
+    "login": "TusanHomichi",
+    "id": 41281403,
+    "session": null
+  },
+  "landing": {
+    "revision": "7336134df5d5b05fb98c4671e66c4737c0156d1efa3e7e74de98f9cf04f38a11",
+    "before": "344cb3644ac23e9626a42ae172dd70cac4c307ae",
+    "after": "f580582f75a48a3b80c486138aa5af6de062d0d1",
+    "by": {
+      "kind": "merge",
+      "login": "TusanHomichi",
+      "id": 41281403
+    },
+    "at": 1797637030000
+  },
+  "evidence": [
+    {
+      "kind": "ci",
+      "check": "rust",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50411046664/job/155537270447"
+    },
+    {
+      "kind": "ci",
+      "check": "links",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50411046664/job/155537270094"
+    },
+    {
+      "kind": "ci",
+      "check": "house",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50411046641/job/155537269403"
+    },
+    {
+      "kind": "ci",
+      "check": "house/title (#23)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50411046641"
+    },
+    {
+      "kind": "ci",
+      "check": "house/file-size (#23)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50411046641"
+    },
+    {
+      "kind": "ci",
+      "check": "house/branch (#23)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50411046641"
+    },
+    {
+      "kind": "ci",
+      "check": "house/mention (#23)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50411046641"
+    }
+  ]
+}
