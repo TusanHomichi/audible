@@ -38,12 +38,11 @@ Use `area: plain sentence` (lowercase after the colon, no trailing period, no `f
 
 ## Build and test
 
-`nix flake check` is the gate locally and in CI: `rustfmt`, `clippy` on all
-targets with `-D warnings`, workspace tests on `rust-toolchain.toml`, secrets
-scan, offline `lychee` link check, and `cargo deny` licences and sources.
+CI (`.github/workflows/ci.yml`) runs `rustfmt`, `clippy` on all targets with
+`-D warnings`, workspace tests on `rust-toolchain.toml`, secrets scan, offline
+`lychee` link check, and `cargo deny` licences and sources.
 `packs/sandbox/` and `schemas/` are generated ([README](README.md#build-and-test));
 cartridge checks run locally only ([importer](docs/ARCHITECTURE.md#importer)).
-Inside `nix develop`:
 
 ```sh
 cargo fmt --all -- --check

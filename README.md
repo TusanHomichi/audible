@@ -60,14 +60,11 @@ modding without a cartridge.
 
 ## Build and test
 
-Inside `nix develop`:
-
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo deny check licenses sources
-nix flake check
 ```
 
 After a deliberate change, regenerate the committed outputs with
