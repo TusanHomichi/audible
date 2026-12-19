@@ -1,0 +1,79 @@
+{
+  "conary": "note v1",
+  "change": "437xjzx12kdw3w5xqg5khv1cep",
+  "repo": {
+    "owner": "TusanHomichi",
+    "name": "audible"
+  },
+  "pr": 24,
+  "url": "https://github.com/TusanHomichi/audible/pull/24",
+  "summary": "ci: adopt conary reusable attestation workflow",
+  "task": null,
+  "author": {
+    "kind": "person",
+    "login": "TusanHomichi",
+    "id": 41281403,
+    "session": null
+  },
+  "landing": {
+    "revision": "79b63e82299116c49c63692644bb0a20fd8c7b91154f7017fd8b8e13ae59978d",
+    "before": "f580582f75a48a3b80c486138aa5af6de062d0d1",
+    "after": "fe3e4a2c5bbe1c8bbde33ea6bd2478b7564d3a50",
+    "by": {
+      "kind": "merge",
+      "login": "TusanHomichi",
+      "id": 41281403
+    },
+    "at": 1797708415000
+  },
+  "evidence": [
+    {
+      "kind": "ci",
+      "check": "links",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50529191312/job/155911585392"
+    },
+    {
+      "kind": "ci",
+      "check": "changes",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50529191312/job/155911585056"
+    },
+    {
+      "kind": "ci",
+      "check": "house",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50529190884/job/155911583866"
+    },
+    {
+      "kind": "ci",
+      "check": "house/title (#24)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50529190884"
+    },
+    {
+      "kind": "ci",
+      "check": "house/file-size (#24)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50529190884"
+    },
+    {
+      "kind": "ci",
+      "check": "house/branch (#24)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50529190884"
+    },
+    {
+      "kind": "ci",
+      "check": "house/mention (#24)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50529190884"
+    },
+    {
+      "kind": "ci",
+      "check": "rust",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/50529191312/job/155911585393"
+    }
+  ]
+}
