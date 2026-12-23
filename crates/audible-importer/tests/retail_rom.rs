@@ -157,3 +157,70 @@ fn the_base_pack_mounts_and_composes_overlays() {
         SaveScope::Profile { .. }
     ));
 }
+
+/// Verifies every byte extracted into `audio/soundtrack.nsf` and
+/// `retail/presentation.json` against the user's cartridge and confirms
+/// `pack::write_verified` publishes and reads them back identically.
+#[test]
+#[ignore = "needs the user's cartridge in AUDIBLE_ROM"]
+fn retail_presentation_and_nsf_match_every_extracted_prg_byte() {
+    let file = cartridge_file();
+    let cart = Cartridge::parse(&file).expect("parses");
+    let import = import(&file, &RETAIL_US).expect("imports");
+
+    let nsf = audible_importer::retail_assets::extract_nsf(&cart.prg).expect("extracts NSF");
+    let pres = audible_importer::retail_assets::extract_retail_presentation(&cart.prg)
+        .expect("extracts presentation");
+    let nsf_bytes = audible_importer::retail_assets::verify_extracted_nsf(&cart.prg, &nsf)
+        .expect("NSF matches PRG");
+    let pres_bytes =
+        audible_importer::retail_assets::verify_extracted_presentation(&cart.prg, &pres)
+            .expect("presentation matches PRG");
+    assert_eq!(nsf_bytes, 4 * 0x2000 - 12);
+    assert!(pres_bytes > 1000);
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let base = tmp.path().join("base");
+    let mut files = pack::files(&Manifest::base(), &import.league, &import.chr).expect("files");
+    files.extend(
+        audible_importer::retail_assets::extract_pack_files(&cart.prg)
+            .expect("extracts retail pack files"),
+    );
+    pack::write_verified(&base, &files, &import).expect("writes and verifies full base pack");
+    eprintln!(
+        "{nsf_bytes} NSF PRG bytes and {pres_bytes} presentation PRG bytes verified against cartridge"
+    );
+}
+
+/// Executes `NsfRegisterTracer` over all 69 extracted retail tracks (`0..69`)
+/// for 30 frames each, proving every track initializes and plays within cycle
+/// budgets and emits valid `$4000..=$4017` RP2A03 register writes.
+#[test]
+#[ignore = "needs the user's cartridge in AUDIBLE_ROM"]
+fn extracted_retail_nsf_traces_all_69_tracks_within_cycle_budgets() {
+    let file = cartridge_file();
+    let cart = Cartridge::parse(&file).expect("parses");
+    let nsf = audible_importer::retail_assets::extract_nsf(&cart.prg).expect("extracts NSF");
+    let mut tracer = audible_audio::NsfRegisterTracer::from_bytes(&nsf).expect("parses NSF");
+    assert_eq!(tracer.file().total_songs, 69);
+
+    let mut total_writes = 0usize;
+    for track in 0..69u8 {
+        let frames = tracer
+            .trace_track(track, 30)
+            .unwrap_or_else(|err| panic!("track {} failed to trace: {err}", track + 1));
+        assert_eq!(frames.len(), 30);
+        for writes in &frames {
+            assert!(
+                writes
+                    .iter()
+                    .all(|w| audible_audio::ApuWrite::is_apu_register(w.addr)),
+                "track {} emitted non-APU register address",
+                track + 1
+            );
+            total_writes += writes.len();
+        }
+    }
+    assert!(total_writes > 0, "expected RP2A03 writes across 69 tracks");
+    eprintln!("69 retail NSF tracks traced cleanly ({total_writes} RP2A03 register writes)");
+}

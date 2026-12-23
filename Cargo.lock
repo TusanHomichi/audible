@@ -465,6 +465,7 @@ version = "0.1.0"
 name = "audible-importer"
 version = "0.1.0"
 dependencies = [
+ "audible-audio",
  "audible-schema",
  "kit-diag",
  "kit-pack",
@@ -492,6 +493,7 @@ dependencies = [
 name = "audible-verify"
 version = "0.1.0"
 dependencies = [
+ "audible-audio",
  "audible-core",
  "kit-oracle",
 ]

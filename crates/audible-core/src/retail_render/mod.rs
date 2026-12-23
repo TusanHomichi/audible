@@ -7,10 +7,9 @@
 
 mod match_screens;
 
-pub use match_screens::render_retail_match;
+pub use match_screens::{compose_retail_match, render_retail_match};
 
 use crate::game::GameSession;
-use crate::ppu::FrameBuffer;
 use crate::ppu2c02::Ppu2C02;
 use crate::retail::RetailPresentation;
 
@@ -84,12 +83,9 @@ fn draw_retail_box(ppu: &mut Ppu2C02, nt: usize, c0: usize, r0: usize, w: usize,
     }
 }
 
-/// Renders the retail Title Screen through `Ppu2C02`.
-pub fn render_retail_title(
-    session: &GameSession,
-    retail: &RetailPresentation,
-    fb: &mut FrameBuffer,
-) {
+/// Composes the retail Title Screen [`Ppu2C02`] hardware state.
+#[must_use]
+pub fn compose_retail_title(session: &GameSession, retail: &RetailPresentation) -> Ppu2C02 {
     let mut ppu = Ppu2C02::new();
     ppu.ppu_ctrl = 0x88;
     ppu.chr_slots = [24, 25, 118, 119, 0, 0, 51, 79];
@@ -153,7 +149,7 @@ pub fn render_retail_title(
         }
     }
 
-    ppu.render(fb, &session.league().chr_banks);
+    ppu
 }
 
 /// Composes the shared retail Main Menu backdrop (used by Main Menu & Preseason Mode).
@@ -202,30 +198,26 @@ fn build_main_menu_ppu(
     ppu
 }
 
-/// Renders the retail Main Menu through `Ppu2C02`.
-pub fn render_retail_main_menu(
-    session: &GameSession,
-    retail: &RetailPresentation,
-    fb: &mut FrameBuffer,
-) {
+/// Composes the retail Main Menu [`Ppu2C02`] hardware state.
+#[must_use]
+pub fn compose_retail_main_menu(session: &GameSession, retail: &RetailPresentation) -> Ppu2C02 {
     let cursor = session
         .startup()
         .cursor()
         .filter(|c| !c.is_exited())
         .map(|c| (40u8, c.sprite_y()));
-    let ppu = build_main_menu_ppu(session, retail, cursor);
-    ppu.render(fb, &session.league().chr_banks);
+    build_main_menu_ppu(session, retail, cursor)
 }
 
-/// Renders the retail Preseason Mode overlapping sub-menu through `Ppu2C02`.
+/// Composes the retail Preseason Mode overlapping sub-menu [`Ppu2C02`] state.
 /// Exposes only the 3 supported control modes so presentation never diverges
 /// from `GameSession::step_preseason_mode`.
-pub fn render_retail_preseason_mode(
+#[must_use]
+pub fn compose_retail_preseason_mode(
     session: &GameSession,
     retail: &RetailPresentation,
     cursor_idx: u8,
-    fb: &mut FrameBuffer,
-) {
+) -> Ppu2C02 {
     let row_y = 96u8.saturating_add((cursor_idx % 3).saturating_mul(16));
     let mut ppu = build_main_menu_ppu(session, retail, Some((48, row_y)));
     draw_retail_box(&mut ppu, 1, 5, 10, 15, 8);
@@ -243,19 +235,18 @@ pub fn render_retail_preseason_mode(
     for (i, label) in [away_label, "COM VS MAN", cpu_label].iter().enumerate() {
         put_menu_text(&mut ppu, 1, 7, 12 + i * 2, label);
     }
-    ppu.render(fb, &session.league().chr_banks);
+    ppu
 }
 
-/// Renders the retail 28-Team Select grid through `Ppu2C02` with all 28
+/// Composes the retail 28-Team Select grid [`Ppu2C02`] state with all 28
 /// extracted helmets, BG palettes, and OAM stripe/logo overlays.
-pub fn render_retail_team_select(
-    session: &GameSession,
+#[must_use]
+pub fn compose_retail_team_select(
     retail: &RetailPresentation,
     away_idx: usize,
     home_idx: usize,
     picking_home: bool,
-    fb: &mut FrameBuffer,
-) {
+) -> Ppu2C02 {
     let mut ppu = Ppu2C02::new();
     ppu.ppu_ctrl = 0x88;
     ppu.chr_slots = [24, 25, 122, 123, 15, 29, 122, 123];
@@ -332,5 +323,5 @@ pub fn render_retail_team_select(
         ppu.put_sprite(3, px.saturating_add(8), py, 0x2D, 0x02);
     }
 
-    ppu.render(fb, &session.league().chr_banks);
+    ppu
 }

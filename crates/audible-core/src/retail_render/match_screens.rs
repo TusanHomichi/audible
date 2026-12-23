@@ -7,6 +7,29 @@ use crate::ppu::FrameBuffer;
 use crate::ppu2c02::{Ppu2C02, ScanlineBand};
 use crate::retail::RetailPresentation;
 
+/// Composes the active match screen's [`Ppu2C02`] hardware state (Coin Toss,
+/// 2×4 Playbook, or On-Field Football), or `None` for non-2C02 fallback screens.
+#[must_use]
+pub fn compose_retail_match(state: &MatchState, retail: &RetailPresentation) -> Option<Ppu2C02> {
+    match &state.phase {
+        MatchPhase::CoinToss { .. } => Some(compose_retail_coin_toss(state, retail)),
+        MatchPhase::PlayCall {
+            offense,
+            cursor,
+            defense_call,
+            ..
+        } => Some(compose_retail_playbook(
+            state,
+            retail,
+            *offense,
+            *cursor,
+            *defense_call,
+        )),
+        MatchPhase::FinalScore => None,
+        _ => Some(compose_retail_on_field(state, retail)),
+    }
+}
+
 /// Renders an active match screen through `Ppu2C02` using retail CHR banks,
 /// palettes, stadium/field metatiles, 8×16 player sprites, and 2×4 playbook tiles.
 pub fn render_retail_match(
@@ -15,24 +38,19 @@ pub fn render_retail_match(
     chr_banks: &[u8],
     fb: &mut FrameBuffer,
 ) {
+    let Some(ppu) = compose_retail_match(state, retail) else {
+        state.render(fb, chr_banks);
+        return;
+    };
+    ppu.render(fb, chr_banks);
     match &state.phase {
-        MatchPhase::CoinToss { .. } => render_retail_coin_toss(state, retail, chr_banks, fb),
-        MatchPhase::PlayCall {
-            offense,
-            cursor,
-            defense_call,
-            ..
-        } => render_retail_playbook(
-            state,
-            retail,
-            *offense,
-            *cursor,
-            *defense_call,
-            chr_banks,
-            fb,
-        ),
-        MatchPhase::FinalScore => state.render(fb, chr_banks),
-        _ => render_retail_on_field(state, retail, chr_banks, fb),
+        MatchPhase::CoinToss { .. } | MatchPhase::FinalScore => {}
+        MatchPhase::PlayCall { .. } => {
+            if state.paused {
+                state.render_overlays(fb);
+            }
+        }
+        _ => state.render_overlays(fb),
     }
 }
 
@@ -59,12 +77,7 @@ fn blit_block_4x4(
     ppu.nametables[nt][960 + rb * 8 + cb] = attr_override.unwrap_or(blk.attr);
 }
 
-fn render_retail_coin_toss(
-    state: &MatchState,
-    retail: &RetailPresentation,
-    chr_banks: &[u8],
-    fb: &mut FrameBuffer,
-) {
+fn compose_retail_coin_toss(state: &MatchState, retail: &RetailPresentation) -> Ppu2C02 {
     let mut ppu = Ppu2C02::new();
     ppu.ppu_ctrl = 0x88;
     ppu.chr_slots = [24, 25, 38, 39, 2, 85, 0, 51];
@@ -176,18 +189,16 @@ fn render_retail_coin_toss(
     ppu.put_sprite(11, 166, 86, 0x02, 0x02);
     ppu.put_sprite(12, 166, 94, 0x03, 0x02);
 
-    ppu.render(fb, chr_banks);
+    ppu
 }
 
-fn render_retail_playbook(
+fn compose_retail_playbook(
     state: &MatchState,
     retail: &RetailPresentation,
     offense: TeamSide,
     cursor: u8,
     defense_call: u8,
-    chr_banks: &[u8],
-    fb: &mut FrameBuffer,
-) {
+) -> Ppu2C02 {
     let mut ppu = Ppu2C02::new();
     ppu.ppu_ctrl = 0x88;
     ppu.chr_slots = [32, 33, 30, 31, 15, 9, 10, 8];
@@ -406,10 +417,7 @@ fn render_retail_playbook(
         }
     }
 
-    ppu.render(fb, chr_banks);
-    if state.paused {
-        state.render_overlays(fb);
-    }
+    ppu
 }
 
 /// Renders a clean schematic formation and route diagram inside a 6×7 Playbook card
@@ -467,12 +475,7 @@ fn draw_play_schematic(
     }
 }
 
-fn render_retail_on_field(
-    state: &MatchState,
-    retail: &RetailPresentation,
-    chr_banks: &[u8],
-    fb: &mut FrameBuffer,
-) {
+fn compose_retail_on_field(state: &MatchState, retail: &RetailPresentation) -> Ppu2C02 {
     let mut ppu = Ppu2C02::new();
     ppu.ppu_ctrl = 0xA8; // 8x16 sprites!
     // Band 0 (y = 0..32): fixed HUD — Bank 24/25 for Kickoff/Kick power gauge, Bank 32/33 for clock/score brackets
@@ -782,6 +785,5 @@ fn render_retail_on_field(
         emit_actor(&mut ppu, &mut sp_slot, actor);
     }
 
-    ppu.render(fb, chr_banks);
-    state.render_overlays(fb);
+    ppu
 }

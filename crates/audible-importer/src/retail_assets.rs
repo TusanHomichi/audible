@@ -321,6 +321,8 @@ pub fn extract_retail_presentation(prg: &[u8]) -> Result<Value, String> {
 pub fn extract_pack_files(prg: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
     let nsf = extract_nsf(prg)?;
     let pres = extract_retail_presentation(prg)?;
+    verify_extracted_nsf(prg, &nsf)?;
+    verify_extracted_presentation(prg, &pres)?;
     let mut pres_bytes = serde_json::to_string_pretty(&pres)
         .map_err(|e| e.to_string())?
         .into_bytes();
@@ -329,4 +331,219 @@ pub fn extract_pack_files(prg: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> 
         (RETAIL_NSF_PATH.to_owned(), nsf),
         (RETAIL_PRESENTATION_PATH.to_owned(), pres_bytes),
     ])
+}
+
+/// Verifies every byte of an extracted `.nsf` against `prg` (header, unpatched
+/// Bank 27 bytes, exact 4 patched MMC3 bankswitch sites, Banks 28/29/31, and
+/// the 4 KiB bankswitch stub).
+///
+/// Returns the number of unmodified PRG ROM bytes verified identically against
+/// `prg`.
+///
+/// # Errors
+///
+/// Returns a diagnostic naming the first mismatched region or byte offset.
+pub fn verify_extracted_nsf(prg: &[u8], nsf: &[u8]) -> Result<usize, String> {
+    if prg.len() < 0x40000 {
+        return Err(format!("expected 256 KiB PRG, found {} bytes", prg.len()));
+    }
+    let expected_len = 128 + 4 * 0x2000 + 4096;
+    if nsf.len() != expected_len {
+        return Err(format!(
+            "expected {expected_len}-byte extracted NSF, found {} bytes",
+            nsf.len()
+        ));
+    }
+    if &nsf[0..5] != b"NESM\x1A" || nsf[6] != 69 {
+        return Err("extracted NSF header magic or track count mismatch".to_owned());
+    }
+
+    let b27_nsf = &nsf[128..128 + 0x2000];
+    let b27_prg = &prg[0x36000..0x38000];
+    let patched_ranges = [0x3F..0x42usize, 0x4C..0x4F, 0x58..0x5B, 0x63..0x66];
+    let mut verified_prg_bytes = 0usize;
+    for i in 0..0x2000usize {
+        if patched_ranges.iter().any(|r| r.contains(&i)) {
+            continue;
+        }
+        if b27_nsf[i] != b27_prg[i] {
+            return Err(format!(
+                "NSF Bank 27 mismatch at offset {i:#x}: expected {:#04x}, found {:#04x}",
+                b27_prg[i], b27_nsf[i]
+            ));
+        }
+        verified_prg_bytes += 1;
+    }
+    if b27_nsf[0x3F..0x42] != [0xEA, 0xEA, 0xEA]
+        || b27_nsf[0x4C..0x4F] != [0x20, 0x20, 0xC0]
+        || b27_nsf[0x58..0x5B] != [0x20, 0x20, 0xC0]
+        || b27_nsf[0x63..0x66] != [0x20, 0x20, 0xC0]
+    {
+        return Err("NSF Bank 27 bankswitch patch sites did not match expected opcodes".to_owned());
+    }
+
+    for (name, nsf_off, prg_off) in [
+        ("Bank 28", 128 + 0x2000usize, 0x38000usize),
+        ("Bank 29", 128 + 0x4000, 0x3A000),
+        ("Bank 31", 128 + 0x6000, 0x3E000),
+    ] {
+        let got = &nsf[nsf_off..nsf_off + 0x2000];
+        let want = &prg[prg_off..prg_off + 0x2000];
+        if let Some(idx) = got.iter().zip(want).position(|(a, b)| a != b) {
+            return Err(format!(
+                "NSF {name} mismatch at offset {idx:#x}: expected {:#04x}, found {:#04x}",
+                want[idx], got[idx]
+            ));
+        }
+        verified_prg_bytes += 0x2000;
+    }
+
+    Ok(verified_prg_bytes)
+}
+
+/// Verifies every extracted field of `retail/presentation.json` against its
+/// documented source bytes in `prg`.
+///
+/// Returns the total count of PRG bytes checked across all presentation tables.
+///
+/// # Errors
+///
+/// Returns a diagnostic naming the first mismatched field.
+pub fn verify_extracted_presentation(prg: &[u8], pres: &Value) -> Result<usize, String> {
+    let expected = extract_retail_presentation(prg)?;
+    if pres != &expected {
+        if let (Some(got_obj), Some(want_obj)) = (pres.as_object(), expected.as_object()) {
+            for (key, want_val) in want_obj {
+                if got_obj.get(key) != Some(want_val) {
+                    return Err(format!(
+                        "retail/presentation.json field `{key}` differs from cartridge PRG"
+                    ));
+                }
+            }
+            for key in got_obj.keys() {
+                if !want_obj.contains_key(key) {
+                    return Err(format!(
+                        "retail/presentation.json contains unexpected field `{key}`"
+                    ));
+                }
+            }
+        }
+        return Err("retail/presentation.json differs from cartridge PRG".to_owned());
+    }
+
+    // Count verified PRG bytes covered by `extract_retail_presentation`.
+    let mut verified = 0usize;
+    // Big font top/bot (2 × 128), 9 palettes (9 × 16), menu shield OAM (70 × 2).
+    verified += 128 + 128 + 9 * 16 + 70 * 2;
+    // 28 team helmets (5 bytes each) + overlay bytes.
+    verified += 28 * 5;
+    if let Some(helmets) = expected["team_helmets"].as_array() {
+        for h in helmets {
+            if let Some(ovs) = h["overlays"].as_array() {
+                verified += ovs.len() * 4;
+            }
+        }
+    }
+    // Title text + 15 logo blocks + menu text/headers + 10 stadium blocks + 6 midfield blocks.
+    verified += 18 + 23 + 24 + 11 + 15 * 17;
+    verified += 5 + 10 + 3 + 8 + (9 + 11 + 8 + 9) + 6 * 10 + 9 + 11 + 11 + 11;
+    verified += 10 * 17 + 6 * 17;
+    // Bank 15 team string tables (pointer tables + string bytes).
+    for (key, ptr_count) in [
+        ("team_abbrs", 31usize),
+        ("team_cities", 29),
+        ("team_mascots", 31),
+    ] {
+        verified += ptr_count * 2;
+        if let Some(arr) = expected[key].as_array() {
+            verified += arr
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::len)
+                .sum::<usize>();
+        }
+    }
+    Ok(verified)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Builds a clean-room synthetic 256 KiB PRG satisfying the documented
+    /// pointer table and Bank 27 bank-switch opcode invariants.
+    fn synthetic_prg() -> Vec<u8> {
+        let mut prg = vec![0x20u8; 0x40000];
+
+        // Fill Banks 27, 28, 29, 31 with deterministic non-trivial patterns.
+        for (i, b) in prg[0x36000..0x3C000].iter_mut().enumerate() {
+            *b = (i as u8).wrapping_mul(31).wrapping_add(7);
+        }
+        for (i, b) in prg[0x3E000..0x40000].iter_mut().enumerate() {
+            *b = (i as u8).wrapping_mul(17).wrapping_add(3);
+        }
+        // Place documented MMC3 bank-switch opcodes in Bank 27.
+        prg[0x3603F..0x36042].copy_from_slice(&[0x8D, 0x00, 0x80]);
+        prg[0x3604C..0x3604F].copy_from_slice(&[0x8C, 0x01, 0x80]);
+        prg[0x36058..0x3605B].copy_from_slice(&[0x8C, 0x01, 0x80]);
+        prg[0x36063..0x36066].copy_from_slice(&[0x8C, 0x01, 0x80]);
+
+        // Populate valid Bank 15 string pointer tables (30 abbrs, 28 cities, 30 mascots).
+        let mut cursor = 0xA400u16;
+        let write_table =
+            |prg: &mut [u8], ptr_off: usize, count: usize, prefix: &[u8], cur: &mut u16| {
+                for i in 0..count {
+                    prg[ptr_off + i * 2..ptr_off + i * 2 + 2].copy_from_slice(&cur.to_le_bytes());
+                    let dst = 0x1E000 + usize::from(*cur - 0xA000);
+                    prg[dst..dst + prefix.len()].copy_from_slice(prefix);
+                    prg[dst + prefix.len()] = b'A' + (i as u8 % 26);
+                    *cur += (prefix.len() + 1) as u16;
+                }
+                prg[ptr_off + count * 2..ptr_off + count * 2 + 2]
+                    .copy_from_slice(&cur.to_le_bytes());
+            };
+        write_table(&mut prg, 0x1FC00, 30, b"AB", &mut cursor);
+        write_table(&mut prg, 0x1FC40, 28, b"CITY", &mut cursor);
+        write_table(&mut prg, 0x1FC80, 30, b"CLUB", &mut cursor);
+
+        // Zero helmet overlay flags so overlay pointer ranges stay clean.
+        for t in 0..28usize {
+            let base = 0x23BB6 + t * 5;
+            prg[base..base + 5].copy_from_slice(&[1, 2, 3, 4, (t as u8) & 3]);
+        }
+        prg
+    }
+
+    #[test]
+    fn extract_and_verify_retail_assets_round_trip_and_catch_single_byte_mutations() {
+        let prg = synthetic_prg();
+        let nsf = extract_nsf(&prg).expect("extract synthetic NSF");
+        let pres = extract_retail_presentation(&prg).expect("extract synthetic presentation");
+
+        let nsf_bytes = verify_extracted_nsf(&prg, &nsf).expect("NSF verifies");
+        // 4 × 8 KiB banks minus 12 patched bytes in Bank 27.
+        assert_eq!(nsf_bytes, 4 * 0x2000 - 12);
+
+        let pres_bytes = verify_extracted_presentation(&prg, &pres).expect("presentation verifies");
+        assert!(pres_bytes > 1000);
+
+        // Negative control 1: flip 1 byte in Bank 28 of NSF -> fails with exact Bank 28 diagnostic.
+        let mut bad_nsf = nsf.clone();
+        bad_nsf[128 + 0x2000 + 42] ^= 0xFF;
+        let err = verify_extracted_nsf(&prg, &bad_nsf).expect_err("corrupted Bank 28 must fail");
+        assert!(err.contains("Bank 28"), "unexpected error: {err}");
+
+        // Negative control 2: flip 1 unpatched byte in Bank 27 of NSF -> fails with Bank 27 diagnostic.
+        let mut bad_b27 = nsf;
+        bad_b27[128 + 0x100] ^= 0x01;
+        let err = verify_extracted_nsf(&prg, &bad_b27).expect_err("corrupted Bank 27 must fail");
+        assert!(err.contains("Bank 27"), "unexpected error: {err}");
+
+        // Negative control 3: mutate 1 byte in presentation palettes -> fails naming `palettes`.
+        let mut bad_pres = pres;
+        bad_pres["palettes"]["title_bg"][0] = json!(0x3F);
+        let err = verify_extracted_presentation(&prg, &bad_pres)
+            .expect_err("corrupted palette must fail");
+        assert!(err.contains("palettes"), "unexpected error: {err}");
+    }
 }

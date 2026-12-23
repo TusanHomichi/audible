@@ -13,6 +13,12 @@
 use std::fmt;
 use std::num::NonZeroU32;
 
+pub mod audio;
+pub mod ppu;
+pub mod save;
+pub mod scenario;
+pub mod session;
+
 use audible_core::{
     Pad, SaveClassifier, SaveError, StartError, StartMachine, StartStage, StartupCondition,
 };

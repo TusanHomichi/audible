@@ -4,11 +4,14 @@
 /// Native NES PPU horizontal resolution in pixels.
 pub const NES_WIDTH: usize = 256;
 
-/// Native NES PPU vertical resolution in pixels.
+/// Native NES PPU height in pixels.
 pub const NES_HEIGHT: usize = 240;
 
+/// Total pixel count of one native NES PPU frame (`256 * 240`).
+pub const NES_PIXEL_COUNT: usize = NES_WIDTH * NES_HEIGHT;
+
 /// Packed RGB24 byte length of one native NES PPU frame (`256 * 240 * 3`).
-pub const NES_RGB_LEN: usize = NES_WIDTH * NES_HEIGHT * 3;
+pub const NES_RGB_LEN: usize = NES_PIXEL_COUNT * 3;
 
 /// Authentic 64-entry NTSC NES 2C02 master RGB palette (`0x00..=0x3F`).
 pub const NES_PALETTE: [[u8; 3]; 64] = [
@@ -109,6 +112,14 @@ impl FrameBuffer {
     #[must_use]
     pub fn as_rgb24(&self) -> &[u8] {
         &self.rgb24
+    }
+
+    /// Populates every pixel from 6-bit NES 2C02 palette indices (`0x00..=0x3F`)
+    /// using `palette`.
+    pub fn fill_from_indexed(&mut self, indices: &[u8; NES_PIXEL_COUNT], palette: &[[u8; 3]; 64]) {
+        for (dst, &idx) in self.rgb24.as_chunks_mut::<3>().0.iter_mut().zip(indices) {
+            *dst = palette[(idx & 0x3F) as usize];
+        }
     }
 
     /// Fills the entire framebuffer with `color`.

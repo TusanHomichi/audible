@@ -51,7 +51,7 @@ mod retail_render;
 pub mod save;
 pub mod start;
 
-pub use audio::{AudioEvent, MusicTrack, SfxCue};
+pub use audio::{APU_REG_END, APU_REG_START, ApuWrite, AudioEvent, MusicTrack, SfxCue};
 pub use clock::{ClockStep, PadClock, PadSample};
 pub use field::{ControlMode, MatchPhase, MatchState, TeamSide, TeamStats};
 pub use game::{GameScreen, GameSession, Standing};
@@ -64,7 +64,9 @@ pub use menu::{
     CursorEvent, FourChoiceCursor, REPEAT_INITIAL_TICKS, REPEAT_INTERVAL_TICKS,
 };
 pub use pad::Pad;
-pub use ppu::{FrameBuffer, NES_HEIGHT, NES_PALETTE, NES_RGB_LEN, NES_WIDTH, nes_color};
+pub use ppu::{
+    FrameBuffer, NES_HEIGHT, NES_PALETTE, NES_PIXEL_COUNT, NES_RGB_LEN, NES_WIDTH, nes_color,
+};
 pub use ppu2c02::{CHR_1K_BYTES, Ppu2C02, ScanlineBand};
 pub use retail::{
     RetailBlock4x4, RetailHelmet, RetailNsfTracks, RetailPalettes, RetailPresentation,

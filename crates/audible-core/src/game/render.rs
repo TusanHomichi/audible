@@ -5,7 +5,8 @@
 use super::{GameScreen, GameSession, MAIN_MENU_LABELS, Standing};
 use crate::field::ControlMode;
 use crate::league::{LEAGUE_TEAMS, POSITION_LABELS, ROSTER_SLOTS};
-use crate::ppu::{FrameBuffer, NES_HEIGHT, NES_WIDTH, nes_color};
+use crate::ppu::{FrameBuffer, NES_HEIGHT, NES_PIXEL_COUNT, NES_WIDTH, nes_color};
+use crate::ppu2c02::Ppu2C02;
 use crate::start::StartStage;
 
 /// Classic starry sky positions on the black title screen (`02_title` oracle layout).
@@ -34,51 +35,71 @@ impl GameSession {
             .filter(|_| self.league.chr_banks.len() >= 128 * 1024)
     }
 
+    /// Composes the current screen's [`Ppu2C02`] hardware state when retail
+    /// presentation assets and 128 KiB CHR banks are mounted and the active
+    /// screen renders through `Ppu2C02`.
+    #[must_use]
+    pub fn compose_ppu(&self) -> Option<Ppu2C02> {
+        let retail = self.retail_2c02()?;
+        match &self.screen {
+            GameScreen::Startup => match self.startup.stage() {
+                StartStage::Title | StartStage::TitleToMenu => {
+                    Some(crate::retail_render::compose_retail_title(self, retail))
+                }
+                StartStage::Menu | StartStage::Selected { .. } => {
+                    Some(crate::retail_render::compose_retail_main_menu(self, retail))
+                }
+                _ => None,
+            },
+            GameScreen::PreseasonMode { cursor } => Some(
+                crate::retail_render::compose_retail_preseason_mode(self, retail, *cursor),
+            ),
+            GameScreen::PreseasonSelect {
+                away_idx,
+                home_idx,
+                picking_home,
+                ..
+            } => Some(crate::retail_render::compose_retail_team_select(
+                retail,
+                *away_idx,
+                *home_idx,
+                *picking_home,
+            )),
+            GameScreen::Match { state, .. } => {
+                crate::retail_render::compose_retail_match(state, retail)
+            }
+            GameScreen::SeasonHub { .. } | GameScreen::TeamData { .. } => None,
+        }
+    }
+
+    /// Renders the current `256 x 240` frame as raw 6-bit 2C02 color indices
+    /// (`0x00..=0x3F`) when [`Self::compose_ppu`] produces a `Ppu2C02` state.
+    ///
+    /// Returns `true` if `indices` was populated via `Ppu2C02`, or `false` if
+    /// the current screen uses the non-2C02 fallback renderer.
+    pub fn render_indexed(&self, indices: &mut [u8; NES_PIXEL_COUNT]) -> bool {
+        let Some(ppu) = self.compose_ppu() else {
+            return false;
+        };
+        ppu.render_indexed(indices, &self.league.chr_banks);
+        true
+    }
+
     /// Renders the current `256 x 240` NES PPU frame into `fb`.
     pub fn render(&self, fb: &mut FrameBuffer) {
         if let Some(retail) = self.retail_2c02() {
-            match &self.screen {
-                GameScreen::Startup => match self.startup.stage() {
-                    StartStage::Title | StartStage::TitleToMenu => {
-                        crate::retail_render::render_retail_title(self, retail, fb);
-                        return;
-                    }
-                    StartStage::Menu | StartStage::Selected { .. } => {
-                        crate::retail_render::render_retail_main_menu(self, retail, fb);
-                        return;
-                    }
-                    _ => {}
-                },
-                GameScreen::PreseasonMode { cursor } => {
-                    crate::retail_render::render_retail_preseason_mode(self, retail, *cursor, fb);
-                    return;
-                }
-                GameScreen::PreseasonSelect {
-                    away_idx,
-                    home_idx,
-                    picking_home,
-                    ..
-                } => {
-                    crate::retail_render::render_retail_team_select(
-                        self,
-                        retail,
-                        *away_idx,
-                        *home_idx,
-                        *picking_home,
-                        fb,
-                    );
-                    return;
-                }
-                GameScreen::Match { state, .. } => {
-                    crate::retail_render::render_retail_match(
-                        state,
-                        retail,
-                        &self.league.chr_banks,
-                        fb,
-                    );
-                    return;
-                }
-                _ => {}
+            if let GameScreen::Match { state, .. } = &self.screen {
+                crate::retail_render::render_retail_match(
+                    state,
+                    retail,
+                    &self.league.chr_banks,
+                    fb,
+                );
+                return;
+            }
+            if let Some(ppu) = self.compose_ppu() {
+                ppu.render(fb, &self.league.chr_banks);
+                return;
             }
         }
 

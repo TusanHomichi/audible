@@ -267,8 +267,10 @@ pub fn write(out: &Path, files: &[(String, Vec<u8>)]) -> Result<(), WriteError> 
 }
 
 /// [`write`], once the staged root pack mounts through the kit and
-/// Audible's rules ([`mount::check_and_load`]) and both the league and the
-/// decoded CHR banks agree with the verified import.
+/// Audible's rules ([`mount::check_and_load`]) and both the league, the
+/// decoded CHR banks, and any extra staged pack assets (such as local retail
+/// `audio/soundtrack.nsf` or `retail/presentation.json`) agree byte-for-byte
+/// with what was written.
 ///
 /// # Errors
 ///
@@ -289,6 +291,26 @@ pub fn write_verified(
         }
         if read.chr != import.chr {
             return Err("the decoded CHR banks differ from the import".into());
+        }
+        // Verify every extra non-manifest, non-CHR pack asset (e.g., local retail
+        // `audio/soundtrack.nsf` and `retail/presentation.json`) resolves through
+        // `kit-pack` and reads back identically.
+        for (path, expected_bytes) in files {
+            if path == "mod.json" || path.starts_with("chr/") || !path.contains('/') {
+                continue;
+            }
+            let rel = kit_pack::source::RelPath::parse(path)
+                .map_err(|e| format!("{path}: invalid pack path: {e:?}"))?;
+            let asset = read
+                .content
+                .asset(&rel)
+                .ok_or_else(|| format!("{path}: missing from mounted pack content"))?;
+            let actual = asset
+                .read()
+                .map_err(|e| format!("{path}: unreadable from mounted pack: {e}"))?;
+            if actual != *expected_bytes {
+                return Err(format!("{path}: mounted bytes differ from staged file"));
+            }
         }
         Ok(())
     })
