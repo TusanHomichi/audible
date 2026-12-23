@@ -13,22 +13,34 @@ use crate::game::GameSession;
 use crate::ppu2c02::Ppu2C02;
 use crate::retail::RetailPresentation;
 
-/// Twinkling title screen star OAM placements `(x, y, tile, attr)` matching 2C02 layout.
-const TITLE_STARS: [(u8, u8, u8, u8); 14] = [
-    (10, 48, 0xED, 0x23),
-    (90, 112, 0xED, 0x20),
-    (130, 152, 0xED, 0x23),
-    (170, 80, 0xED, 0x23),
-    (218, 160, 0xED, 0x23),
-    (250, 128, 0xED, 0x20),
-    (30, 116, 0xAC, 0x22),
-    (62, 196, 0xE8, 0x23),
-    (78, 140, 0xAC, 0x22),
-    (94, 164, 0xE8, 0x21),
-    (110, 84, 0xAC, 0x22),
-    (128, 42, 0xE8, 0x21),
-    (160, 90, 0xE8, 0x20),
-    (184, 122, 0xE8, 0x21),
+/// 3-layer clipped parallax starfield OAM placements on the retail Title Screen:
+/// `(oam_slot, y, tile, attr, base_x, vel_8_8)` with signed initial X (off-screen
+/// left stars scroll into view at `x >= 0`) and exact 8.8 fixed-point velocities
+/// (`0x70`, `0x50`, `0x30` = `7/16`, `5/16`, `3/16` px/frame).
+const TITLE_STARFIELD: [(usize, u8, u8, u8, i32, i32); 23] = [
+    (1, 0x30, 0xED, 0x23, 0x04, 0x70),
+    (2, 0x70, 0xED, 0x20, 0x54, 0x70),
+    (3, 0x98, 0xED, 0x23, 0x7C, 0x70),
+    (4, 0x50, 0xED, 0x23, 0xA4, 0x70),
+    (5, 0xA0, 0xED, 0x23, 0xD4, 0x70),
+    (6, 0x80, 0xED, 0x20, 0xF4, 0x70),
+    (7, 0x12, 0xAC, 0x22, -60, 0x50),
+    (8, 0x82, 0xE8, 0x20, -60, 0x50),
+    (9, 0x22, 0xE8, 0x21, -36, 0x50),
+    (10, 0x42, 0xE8, 0x23, -20, 0x50),
+    (11, 0x5A, 0xE8, 0x21, -4, 0x50),
+    (12, 0x72, 0xE8, 0x23, 0x5C, 0x50),
+    (13, 0x2A, 0xE8, 0x21, 0x7C, 0x50),
+    (14, 0x5A, 0xE8, 0x20, 0x9C, 0x50),
+    (15, 0x7A, 0xE8, 0x21, 0xB4, 0x50),
+    (20, 0x7C, 0xAC, 0x23, -28, 0x30),
+    (21, 0x5C, 0xE8, 0x20, -4, 0x30),
+    (22, 0x74, 0xAC, 0x22, 0x1C, 0x30),
+    (23, 0xC4, 0xE8, 0x23, 0x3C, 0x30),
+    (24, 0x8C, 0xAC, 0x22, 0x4C, 0x30),
+    (25, 0xA4, 0xE8, 0x21, 0x5C, 0x30),
+    (26, 0x54, 0xAC, 0x22, 0x6C, 0x30),
+    (27, 0xB4, 0xAC, 0x22, 0x74, 0x30),
 ];
 
 /// Writes an ASCII string into nametable `nt` (`' '` -> `0x00`, `'-'` -> `0x3B`
@@ -90,11 +102,34 @@ pub fn compose_retail_title(session: &GameSession, retail: &RetailPresentation) 
     ppu.ppu_ctrl = 0x88;
     ppu.scroll_y = 0xFF; // 2C02 negative 1-scanline scroll aligning Title BG with OAM stars
     ppu.chr_slots = [24, 25, 118, 119, 0, 0, 51, 79];
-    ppu.palette_ram[..16].copy_from_slice(&retail.palettes.title_bg);
-    ppu.palette_ram[16..32].copy_from_slice(&[
-        0x0F, 0x11, 0x21, 0x30, 0x0F, 0x15, 0x30, 0x26, 0x0F, 0x30, 0x17, 0x27, 0x0F, 0x1C, 0x2C,
-        0x30,
-    ]);
+    let title_frames = session.startup().title_frames().unwrap_or(0);
+    if title_frames >= 4 {
+        ppu.palette_ram[..16].copy_from_slice(&retail.palettes.title_bg);
+        // Sprite palettes 0 and 1 alternate 10-frame twinkle fades on a 231-frame cycle
+        // starting at Title frame 15 (`sp_pal1`: 0..40, `sp_pal0`: 110..160).
+        const PAL0_PULSE: [(u8, u8, u8); 5] = [
+            (0x01, 0x11, 0x10),
+            (0x0F, 0x01, 0x00),
+            (0x0F, 0x0F, 0x0F),
+            (0x0F, 0x01, 0x00),
+            (0x01, 0x11, 0x10),
+        ];
+        const PAL1_PULSE: [(u8, u8); 4] = [(0x05, 0x16), (0x0F, 0x06), (0x0F, 0x0F), (0x05, 0x16)];
+        let (mut p0_1, mut p0_2, mut p0_3) = (0x11u8, 0x21u8, 0x30u8);
+        let (mut p1_lo, mut p1_hi) = (0x15u8, 0x26u8);
+        if title_frames >= 15 {
+            let phase = (title_frames - 15) % 231;
+            if phase < 40 {
+                (p1_lo, p1_hi) = PAL1_PULSE[(phase / 10) as usize];
+            } else if (110..160).contains(&phase) {
+                (p0_1, p0_2, p0_3) = PAL0_PULSE[((phase - 110) / 10) as usize];
+            }
+        }
+        ppu.palette_ram[16..32].copy_from_slice(&[
+            0x0F, p0_1, p0_2, p0_3, 0x0F, p1_lo, 0x30, p1_hi, 0x0F, 0x30, 0x17, 0x27, 0x0F, 0x1C,
+            0x2C, 0x30,
+        ]);
+    }
     ppu.clear_nametable(0, 0x00);
 
     // 15 x 4x4 metatile Title emblem blocks from Bank 11 (`0x16462`)
@@ -129,8 +164,8 @@ pub fn compose_retail_title(session: &GameSession, retail: &RetailPresentation) 
         ppu.nametables[0][960 + 3 * 8 + 6] = 0xAA;
     }
 
-    // Blinking start prompt at row 18 col 7
-    if (session.frame() % 48) < 36 {
+    // Start prompt at row 18 col 7 (appears on Title frame 2 and stays solid)
+    if title_frames >= 2 {
         put_raw_tiles(&mut ppu, 0, 7, 18, &retail.title_start_bytes);
     }
 
@@ -139,11 +174,14 @@ pub fn compose_retail_title(session: &GameSession, retail: &RetailPresentation) 
     put_menu_text(&mut ppu, 0, 11, 24, &retail.title_licensed_by);
     put_menu_text(&mut ppu, 0, 5, 25, &retail.title_licensee);
 
-    // Twinkling stars OAM
-    for (idx, &(sx, sy, tile, attr)) in TITLE_STARS.iter().enumerate() {
-        let visible = !(session.frame() / 8 + idx as u64).is_multiple_of(5);
-        if visible {
-            ppu.put_sprite(idx + 1, sx, sy, tile, attr);
+    // 3-layer clipped parallax starfield OAM (appears on Title frame 4, tick = title_frames - 3)
+    if title_frames >= 4 {
+        let tick = i64::from(title_frames - 3);
+        for &(slot, sy, tile, attr, base_x, vel) in &TITLE_STARFIELD {
+            let x = i64::from(base_x) + ((tick * i64::from(vel)) >> 8);
+            if (0..=0xFF).contains(&x) {
+                ppu.put_sprite(slot, x as u8, sy, tile, attr);
+            }
         }
     }
 
@@ -208,30 +246,20 @@ pub fn compose_retail_main_menu(session: &GameSession, retail: &RetailPresentati
     build_main_menu_ppu(session, retail, cursor)
 }
 
-/// Composes the retail Preseason Mode overlapping sub-menu [`Ppu2C02`] state.
-/// Exposes only the 3 supported control modes so presentation never diverges
-/// from `GameSession::step_preseason_mode`.
+/// Composes the retail Preseason Mode overlapping 6-row sub-menu [`Ppu2C02`] state.
 #[must_use]
 pub fn compose_retail_preseason_mode(
     session: &GameSession,
     retail: &RetailPresentation,
     cursor_idx: u8,
 ) -> Ppu2C02 {
-    let row_y = 96u8.saturating_add((cursor_idx % 3).saturating_mul(16));
+    let row_y = 96u8.saturating_add((cursor_idx % 6).saturating_mul(16));
     let mut ppu = build_main_menu_ppu(session, retail, Some((48, row_y)));
-    draw_retail_box(&mut ppu, 1, 5, 10, 15, 8);
+    draw_retail_box(&mut ppu, 1, 5, 10, 15, 15);
     if let Some(hdr) = retail.main_menu_rows.first() {
         put_menu_text(&mut ppu, 1, 6, 10, hdr);
     }
-    let away_label = retail
-        .preseason_modes
-        .first()
-        .map_or("MAN VS COM", String::as_str);
-    let cpu_label = retail
-        .preseason_modes
-        .last()
-        .map_or("COM VS COM", String::as_str);
-    for (i, label) in [away_label, "COM VS MAN", cpu_label].iter().enumerate() {
+    for (i, label) in retail.preseason_modes.iter().take(6).enumerate() {
         put_menu_text(&mut ppu, 1, 7, 12 + i * 2, label);
     }
     ppu
@@ -324,4 +352,208 @@ pub fn compose_retail_team_select(
     }
 
     ppu
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::field::{ControlMode, MatchState, TeamSide};
+    use crate::league::LeagueData;
+    use crate::pad::Pad;
+    use crate::retail::{
+        RetailBlock4x4, RetailHelmet, RetailNsfTracks, RetailPalettes, RetailPresentation,
+    };
+    use crate::start::StartupCondition;
+
+    fn sample_retail() -> RetailPresentation {
+        RetailPresentation {
+            team_abbrs: (0..30).map(|i| format!("T{i:02}")).collect(),
+            team_cities: (0..28).map(|i| format!("CITY{i}")).collect(),
+            team_mascots: (0..30).map(|i| format!("CLUB{i}")).collect(),
+            big_font_top: [0x41; 128],
+            big_font_bot: [0x42; 128],
+            palettes: RetailPalettes {
+                title_bg: [0x0F; 16],
+                menu_bg: [0x11; 16],
+                menu_sp: [0x11; 16],
+                team_select_bg: [0x11; 16],
+                team_select_sp: [0x11; 16],
+                coin_toss_bg: [0x21; 16],
+                field_bg: [0x1A; 16],
+                playbook_bg: [0x1A; 16],
+                playbook_sp: [0x1A; 16],
+            },
+            menu_shield_oam: vec![[0x80, 0x00]; 70],
+            team_helmets: vec![
+                RetailHelmet {
+                    tiles: [1, 2, 3, 4],
+                    bg_pal: 0,
+                    overlays: Vec::new(),
+                };
+                28
+            ],
+            title_start_bytes: b"PUSH START".to_vec(),
+            title_copyright: "SYNTHETIC".to_owned(),
+            title_licensee: "CLEAN ROOM".to_owned(),
+            title_licensed_by: "MIT".to_owned(),
+            title_logo_blocks: vec![
+                RetailBlock4x4 {
+                    tiles: [1; 16],
+                    attr: 0,
+                };
+                15
+            ],
+            menu_brand: "AUDIB".to_owned(),
+            menu_subtitle: "FOOTBALL  ".to_owned(),
+            menu_header_attrs: [0x55; 3],
+            menu_box_header: "1991 LG ".to_owned(),
+            main_menu_rows: vec![
+                "PRESEASON".to_owned(),
+                "SEASON GAME".to_owned(),
+                "ALL-STAR".to_owned(),
+                "TEAM DATA".to_owned(),
+            ],
+            preseason_modes: vec![
+                "MAN VS COM".to_owned(),
+                "MAN VS MAN".to_owned(),
+                "MAN VS COA".to_owned(),
+                "COA VS COM".to_owned(),
+                "COA VS COA".to_owned(),
+                "COM VS COM".to_owned(),
+            ],
+            team_select_left: "PRESEASON".to_owned(),
+            team_select_right: "SELECT TEAM".to_owned(),
+            conf1_banner: b"CONF 1".to_vec(),
+            conf2_banner: b"CONF 2".to_vec(),
+            stadium_blocks: vec![
+                RetailBlock4x4 {
+                    tiles: [2; 16],
+                    attr: 0,
+                };
+                10
+            ],
+            midfield_50_blocks: vec![
+                RetailBlock4x4 {
+                    tiles: [3; 16],
+                    attr: 0,
+                };
+                6
+            ],
+            nsf_tracks: RetailNsfTracks {
+                title: 19,
+                menu: 33,
+                play_call: 29,
+                on_field: 32,
+                touchdown: 34,
+                turnover: 36,
+                halftime: 39,
+                post_game: 35,
+            },
+        }
+    }
+
+    #[test]
+    fn title_fade_in_starfield_spawn_and_231_frame_twinkle_schedule() {
+        let mut league = LeagueData::minimal_default();
+        league.chr_banks = vec![0u8; 128 * crate::ppu2c02::CHR_1K_BYTES];
+        league.retail = Some(sample_retail());
+        let mut session = GameSession::new(league, StartupCondition::ValidExisting);
+        // Advance to Title frame 0 (PowerOn 5 + Boot 14 + Intro 5 + skip + IntroToTitle 3 = 28).
+        for _ in 0..24 {
+            session.step(Pad::EMPTY);
+        }
+        session.step(Pad::START);
+        for _ in 0..3 {
+            session.step(Pad::EMPTY);
+        }
+        assert_eq!(session.startup().title_frames(), Some(0));
+        // Frame 0: black palette, no start prompt, no stars.
+        let p0 = session.compose_ppu().expect("title composes");
+        assert_eq!(p0.palette_ram[17..20], [0x0F, 0x0F, 0x0F]);
+        assert_eq!(p0.oam[4], 0xFF);
+        assert_eq!(p0.nametables[0][18 * 32 + 7], 0x00);
+
+        // Frame 2: start prompt appears while palette/stars stay hidden.
+        session.step(Pad::EMPTY);
+        session.step(Pad::EMPTY);
+        assert_eq!(session.startup().title_frames(), Some(2));
+        let p2 = session.compose_ppu().expect("title composes");
+        assert_eq!(p2.nametables[0][18 * 32 + 7], b'P');
+        assert_eq!(p2.oam[4], 0xFF);
+
+        // Frame 4: palette lights up and initial 16 positive-X stars appear, slot 11 still off-screen left.
+        session.step(Pad::EMPTY);
+        session.step(Pad::EMPTY);
+        assert_eq!(session.startup().title_frames(), Some(4));
+        let p4 = session.compose_ppu().expect("title composes");
+        assert_eq!(p4.palette_ram[21], 0x15);
+        assert_eq!(p4.palette_ram[23], 0x26);
+        assert_eq!(p4.oam[4], 0x30); // slot 1 visible
+        assert_eq!(p4.oam[11 * 4], 0xFF); // slot 11 starts at -4
+
+        // Advance to Title frame 16 (slot 11 scrolls onto screen at x=0, sp_pal1 dims to 05/16).
+        for _ in 0..12 {
+            session.step(Pad::EMPTY);
+        }
+        assert_eq!(session.startup().title_frames(), Some(16));
+        let p16 = session.compose_ppu().expect("title composes");
+        assert_eq!(p16.palette_ram[21], 0x05);
+        assert_eq!(p16.palette_ram[23], 0x16);
+        assert_eq!(p16.oam[11 * 4], 0x5A);
+        assert_eq!(p16.oam[11 * 4 + 3], 0x00);
+
+        // Advance to Title frame 125: sp_pal0 dims to [01, 11, 10] while sp_pal1 is restored.
+        for _ in 0..109 {
+            session.step(Pad::EMPTY);
+        }
+        assert_eq!(session.startup().title_frames(), Some(125));
+        let p125 = session.compose_ppu().expect("title composes");
+        assert_eq!(p125.palette_ram[17..20], [0x01, 0x11, 0x10]);
+        assert_eq!(p125.palette_ram[21], 0x15);
+    }
+
+    #[test]
+    fn preseason_six_modes_and_coin_toss_uniform_palette_order() {
+        let retail = sample_retail();
+        let league = LeagueData::minimal_default();
+        let away = league.teams[0].clone();
+        let home = league.teams[1].clone();
+
+        // CoachAway calls plays for Away, displays (COA)/(COM), and does not directly steer on-field.
+        assert!(ControlMode::CoachAway.calls_plays(TeamSide::Away));
+        assert!(!ControlMode::CoachAway.is_human(TeamSide::Away));
+        assert_eq!(ControlMode::CoachAway.side_tag(TeamSide::Away), "(COA)");
+        assert_eq!(ControlMode::CoachAway.side_tag(TeamSide::Home), "(COM)");
+
+        let ms = MatchState::new(
+            &league,
+            away.clone(),
+            home.clone(),
+            ControlMode::CoachAway,
+            0,
+        );
+        let ppu = compose_retail_match(&ms, &retail).expect("coin toss composes");
+        // 1P uses `uniform.home` (`[0x0F, pants, 0x36/skin, jersey]`), 2P uses `uniform.away`.
+        assert_eq!(
+            &ppu.palette_ram[16..28],
+            &[
+                0x0F,
+                away.uniform.home.pants,
+                0x36,
+                away.uniform.home.jersey,
+                0x0F,
+                away.uniform.home.pants,
+                away.uniform.home.skin,
+                away.uniform.home.jersey,
+                0x0F,
+                home.uniform.away.pants,
+                0x36,
+                home.uniform.away.jersey,
+            ]
+        );
+        // Bottom row of Coin Toss shows `(COA)` and `(COM)`.
+        assert_eq!(ppu.nametables[0][22 * 32 + 7], b'C');
+        assert_eq!(ppu.nametables[0][22 * 32 + 8], b'O');
+        assert_eq!(ppu.nametables[0][22 * 32 + 9], b'A');
+    }
 }
