@@ -10,7 +10,7 @@ use audible_schema::ext::{AudibleExt, CHR_BANKS, chr_sheet};
 use audible_schema::{League, mount};
 use kit_diag::SourceMap;
 use kit_pack::loader::LoadOptions;
-use kit_pack::{PackKind, PackManifest};
+use kit_pack::{ManifestBuildError, PackKind, PackManifest};
 use serde_json::Value;
 use std::fmt;
 use std::io::{self, Write};
@@ -19,55 +19,53 @@ use std::path::Path;
 /// Prefix of the staging directory beside or inside the target.
 pub const STAGING_PREFIX: &str = ".audible-import-";
 
-/// The manifest of a root pack.
+/// The validated manifest of a root pack, backed by [`PackManifest<AudibleExt>`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Manifest {
-    /// Pack id.
-    pub id: String,
-    /// Display name.
-    pub name: String,
-    /// `base` (imported from a cartridge, never shared) or `sandbox`.
-    pub kind: &'static str,
-    /// Version.
-    pub version: String,
-    /// Author credits.
-    pub authors: Vec<String>,
-    /// One-line description.
-    pub description: String,
-}
+pub struct Manifest(PackManifest<AudibleExt>);
 
 impl Manifest {
+    /// Parses and validates a manifest using [`PackManifest::try_new`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ManifestBuildError`] if `id` or `version` is invalid.
+    pub fn try_new(
+        id: &str,
+        name: impl Into<String>,
+        version: &str,
+        kind: PackKind,
+    ) -> Result<Self, ManifestBuildError> {
+        Ok(Self(PackManifest::try_new(id, name, version, kind)?))
+    }
+
+    /// Sets author credits on this manifest.
+    #[must_use]
+    pub fn with_authors(mut self, authors: Vec<String>) -> Self {
+        self.0 = self.0.with_authors(authors);
+        self
+    }
+
+    /// Sets the one-line description on this manifest.
+    #[must_use]
+    pub fn with_description(mut self, description: impl Into<String>) -> Self {
+        self.0 = self.0.with_description(description);
+        self
+    }
+
     /// The manifest of a base pack imported from the user's cartridge.
     #[must_use]
     pub fn base() -> Self {
-        Self {
-            id: "base".into(),
-            name: "Base".into(),
-            kind: "base",
-            version: "1.0.0".into(),
-            authors: Vec::new(),
-            description: "Imported locally from the user's own cartridge; never shared.".into(),
-        }
+        Self::try_new("base", "Base", "1.0.0", PackKind::Base)
+            .expect("built-in base manifest id and version are valid")
+            .with_description("Imported locally from the user's own cartridge; never shared.")
     }
 
     /// `mod.json`.
     #[must_use]
     pub fn to_value(&self) -> Value {
-        let kind = match self.kind {
-            "base" => PackKind::Base,
-            "sandbox" => PackKind::Sandbox,
-            "total_conversion" => PackKind::TotalConversion,
-            "overlay" => PackKind::Overlay,
-            other => panic!("unsupported pack kind `{other}`"),
-        };
-        let manifest =
-            PackManifest::<AudibleExt>::try_new(&self.id, &self.name, &self.version, kind)
-                .expect("manifest id and semver version are valid")
-                .with_authors(self.authors.clone())
-                .with_description(&self.description);
-        manifest
+        self.0
             .to_value_compact_game()
-            .expect("manifest serializes to JSON")
+            .expect("validated manifest serializes to JSON")
     }
 }
 

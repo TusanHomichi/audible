@@ -167,29 +167,24 @@ where
 {
     let classify = classifier
         .map(|cls| move |bytes: Option<&[u8]>| cls.classify(bytes).map_err(|e| e.to_string()));
+    let map_obs = |obs| match obs {
+        kit_verify::SaveObserveError::ReferenceSaveRam(e) => SaveObserveError::ReferenceSaveRam(e),
+        kit_verify::SaveObserveError::CandidateSaveRam(e) => SaveObserveError::CandidateSaveRam(e),
+        kit_verify::SaveObserveError::Mismatch(m) => SaveObserveError::Mismatch(map_mismatch(m)),
+        kit_verify::SaveObserveError::Classify(msg) => {
+            unreachable!("compare_save_ram verified SAVE_RAM_LEN: {msg}")
+        }
+    };
     let verified =
         kit_verify::verify_save_ram(reference, candidate, inputs, Some(SAVE_RAM_LEN), classify)
             .map_err(|err| match err {
+                RunError::Empty => RunError::Empty,
+                RunError::InputOverflow => RunError::InputOverflow,
                 RunError::Reference(pos, e) => RunError::Reference(pos, e),
                 RunError::Candidate(pos, e) => RunError::Candidate(pos, e),
-                RunError::Observation(pos, obs) => {
-                    let mapped = match obs {
-                        kit_verify::SaveObserveError::ReferenceSaveRam(e) => {
-                            SaveObserveError::ReferenceSaveRam(e)
-                        }
-                        kit_verify::SaveObserveError::CandidateSaveRam(e) => {
-                            SaveObserveError::CandidateSaveRam(e)
-                        }
-                        kit_verify::SaveObserveError::Mismatch(m) => {
-                            SaveObserveError::Mismatch(map_mismatch(m))
-                        }
-                        kit_verify::SaveObserveError::Classify(msg) => {
-                            unreachable!("compare_save_ram verified SAVE_RAM_LEN: {msg}")
-                        }
-                    };
-                    RunError::Observation(pos, mapped)
-                }
-                _ => unreachable!("unexpected RunError variant"),
+                RunError::Setup(n, obs) => RunError::Setup(n, map_obs(obs)),
+                RunError::Observation(pos, obs) => RunError::Observation(pos, map_obs(obs)),
+                _ => unreachable!("all current RunError variants are mapped"),
             })?;
     Ok(SaveRamVerified {
         position: verified.position,

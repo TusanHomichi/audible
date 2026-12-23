@@ -323,6 +323,14 @@ fn save_ram_verification_passes_and_catches_single_byte_or_presence_drift() {
             })
         )
     );
+
+    // Negative control 3: empty input stream returns RunError::Empty (never panics).
+    let mut r_empty = FullSyntheticNes::new("ref", Some(sram), SimFault::None);
+    let mut c_empty = FullSyntheticNes::new("cand", Some(sram), SimFault::None);
+    assert_eq!(
+        verify_save_ram(&mut r_empty, &mut c_empty, std::iter::empty(), None),
+        Err(RunError::Empty)
+    );
 }
 
 #[test]
