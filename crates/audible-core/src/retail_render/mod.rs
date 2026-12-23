@@ -88,10 +88,11 @@ fn draw_retail_box(ppu: &mut Ppu2C02, nt: usize, c0: usize, r0: usize, w: usize,
 pub fn compose_retail_title(session: &GameSession, retail: &RetailPresentation) -> Ppu2C02 {
     let mut ppu = Ppu2C02::new();
     ppu.ppu_ctrl = 0x88;
+    ppu.scroll_y = 0xFF; // 2C02 negative 1-scanline scroll aligning Title BG with OAM stars
     ppu.chr_slots = [24, 25, 118, 119, 0, 0, 51, 79];
     ppu.palette_ram[..16].copy_from_slice(&retail.palettes.title_bg);
     ppu.palette_ram[16..32].copy_from_slice(&[
-        0x0F, 0x11, 0x21, 0x30, 0x0F, 0x05, 0x30, 0x16, 0x0F, 0x30, 0x17, 0x27, 0x0F, 0x1C, 0x2C,
+        0x0F, 0x11, 0x21, 0x30, 0x0F, 0x15, 0x30, 0x26, 0x0F, 0x30, 0x17, 0x27, 0x0F, 0x1C, 0x2C,
         0x30,
     ]);
     ppu.clear_nametable(0, 0x00);
@@ -133,13 +134,10 @@ pub fn compose_retail_title(session: &GameSession, retail: &RetailPresentation) 
         put_raw_tiles(&mut ppu, 0, 7, 18, &retail.title_start_bytes);
     }
 
-    // Extracted retail copyright & license lines (rows 22, 24, 25)
-    let c_col = (32usize.saturating_sub(retail.title_copyright.len())) / 2;
-    put_menu_text(&mut ppu, 0, c_col, 22, &retail.title_copyright);
-    let lb_col = (32usize.saturating_sub(retail.title_licensed_by.len())) / 2;
-    put_menu_text(&mut ppu, 0, lb_col, 24, &retail.title_licensed_by);
-    let li_col = (32usize.saturating_sub(retail.title_licensee.len())) / 2;
-    put_menu_text(&mut ppu, 0, li_col, 25, &retail.title_licensee);
+    // Extracted retail copyright & license lines (exact columns 5, 11, 5 on rows 22, 24, 25)
+    put_menu_text(&mut ppu, 0, 5, 22, &retail.title_copyright);
+    put_menu_text(&mut ppu, 0, 11, 24, &retail.title_licensed_by);
+    put_menu_text(&mut ppu, 0, 5, 25, &retail.title_licensee);
 
     // Twinkling stars OAM
     for (idx, &(sx, sy, tile, attr)) in TITLE_STARS.iter().enumerate() {
@@ -160,6 +158,7 @@ fn build_main_menu_ppu(
 ) -> Ppu2C02 {
     let mut ppu = Ppu2C02::new();
     ppu.ppu_ctrl = 0x89; // NT1 active
+    ppu.scroll_y = 0xFF; // 2C02 negative 1-scanline scroll aligning BG with OAM sprites
     ppu.chr_slots = [32, 33, 26, 27, 15, 29, 51, 79];
     ppu.palette_ram[..16].copy_from_slice(&retail.palettes.menu_bg);
     ppu.palette_ram[16..32].copy_from_slice(&retail.palettes.menu_sp);
@@ -249,6 +248,7 @@ pub fn compose_retail_team_select(
 ) -> Ppu2C02 {
     let mut ppu = Ppu2C02::new();
     ppu.ppu_ctrl = 0x88;
+    ppu.scroll_y = 0xFF; // 2C02 negative 1-scanline scroll matching retail Team Select
     ppu.chr_slots = [24, 25, 122, 123, 15, 29, 122, 123];
     ppu.palette_ram[..16].copy_from_slice(&retail.palettes.team_select_bg);
     ppu.palette_ram[16..32].copy_from_slice(&retail.palettes.team_select_sp);
@@ -257,7 +257,7 @@ pub fn compose_retail_team_select(
     // Top row: `PRESEASON` (col 2) + `SELECT TEAM` (col 18, gold pal 2)
     put_menu_text(&mut ppu, 0, 2, 2, &retail.team_select_left);
     put_menu_text(&mut ppu, 0, 18, 2, &retail.team_select_right);
-    ppu.fill_attr_rect(0, 16, 2, 14, 2, 2);
+    ppu.fill_attr_rect(0, 18, 2, 12, 2, 2);
 
     // Conference banners (Conference 1 at row 4, Conference 2 at row 16)
     put_raw_tiles(&mut ppu, 0, 10, 4, &retail.conf1_banner);
@@ -306,10 +306,10 @@ pub fn compose_retail_team_select(
                     put_menu_text(&mut ppu, 0, col_x + 3, row + 1, abbr);
                 }
                 if idx == away_idx {
-                    p1_pos = Some((((col_x + 2) * 8) as u8, (row * 8) as u8));
+                    p1_pos = Some((((col_x + 1) * 8) as u8, ((row + 1) * 8) as u8));
                 }
                 if picking_home && idx == home_idx {
-                    p2_pos = Some((((col_x + 2) * 8) as u8, (row * 8) as u8));
+                    p2_pos = Some((((col_x + 1) * 8) as u8, ((row + 1) * 8) as u8));
                 }
             }
         }

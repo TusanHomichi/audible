@@ -20,7 +20,9 @@ pub struct ScanlineBand {
     pub chr_slots: [u8; 8],
     /// Horizontal scroll (`0..512`, spanning nametables 0 and 1).
     pub scroll_x: u16,
-    /// Vertical scroll (`0..240`).
+    /// Vertical scroll (`0..=255`; `240..=255` emulates 2C02 negative scroll
+    /// where `coarse_y` `30..=31` fetches attribute bytes on top scanlines
+    /// before wrapping to row `0`).
     pub scroll_y: u8,
     /// `PPUCTRL` override for this band.
     pub ppu_ctrl: u8,
@@ -42,7 +44,9 @@ pub struct Ppu2C02 {
     pub nametables: [[u8; 1024]; 2],
     /// Horizontal scroll (`0..512`, spanning both vertically mirrored nametables).
     pub scroll_x: u16,
-    /// Vertical scroll (`0..240`).
+    /// Vertical scroll (`0..=255`; `240..=255` emulates 2C02 negative scroll
+    /// where `coarse_y` `30..=31` fetches attribute bytes on top scanlines
+    /// before wrapping to row `0`).
     pub scroll_y: u8,
     /// 32-byte 2C02 palette RAM (`0..16` BG, `16..32` sprites).
     pub palette_ram: [u8; 32],
@@ -210,9 +214,7 @@ impl Ppu2C02 {
                 let (slots, scroll_x, scroll_y, ctrl) = self.band_for_scanline(y as u8);
                 let bg_pattern_slot_base = if (ctrl & 0x10) != 0 { 4usize } else { 0usize };
                 let base_nt_x = usize::from(ctrl & 1);
-                let world_y = (y + usize::from(scroll_y)) % 240;
-                let tile_row = world_y / 8;
-                let fine_y = world_y & 7;
+                let (tile_row, fine_y) = step_2c02_vertical_scroll(scroll_y, y);
                 let row_off = y * NES_WIDTH;
 
                 for x in 0..NES_WIDTH {
@@ -338,6 +340,27 @@ impl Ppu2C02 {
 }
 
 #[inline]
+fn step_2c02_vertical_scroll(scroll_y: u8, y: usize) -> (usize, usize) {
+    let sy = usize::from(scroll_y);
+    if sy < 240 {
+        let world_y = (sy + y) % 240;
+        (world_y / 8, world_y & 7)
+    } else {
+        // Real NES 2C02 hardware: `scroll_y` in `240..=255` starts in
+        // `coarse_y` 30..=31 (attribute table bytes) and wraps 31 -> 0 without
+        // flipping nametable, shifting row 0 down by `256 - scroll_y` scanlines.
+        let neg_lines = 256 - sy;
+        if y < neg_lines {
+            let raw_y = sy + y;
+            (raw_y / 8, raw_y & 7)
+        } else {
+            let world_y = (y - neg_lines) % 240;
+            (world_y / 8, world_y & 7)
+        }
+    }
+}
+
+#[inline]
 fn sample_chr_pixel(
     chr_banks: &[u8],
     slots: &[u8; 8],
@@ -441,5 +464,36 @@ mod tests {
         let sp9 = (49 * NES_WIDTH + 128) * 3;
         assert_eq!(&fb.as_rgb24()[sp8..sp8 + 3], &nes_color(0x28));
         assert_eq!(&fb.as_rgb24()[sp9..sp9 + 3], &nes_color(0x0F));
+    }
+
+    #[test]
+    fn scroll_y_0xff_emulates_2c02_negative_one_scanline_shift_and_attr_fetch() {
+        let mut chr = vec![0u8; 8 * CHR_1K_BYTES];
+        // Tile 1: solid color index 1
+        chr[16..24].fill(0xFF);
+        // Tile 2: solid color index 2 (used when attribute byte 0x02 is fetched on row 31)
+        chr[32 + 8..32 + 16].fill(0xFF);
+
+        let mut ppu = Ppu2C02::new();
+        ppu.ppu_ctrl = 0x80;
+        ppu.scroll_y = 0xFF;
+        ppu.palette_ram[0] = 0x11; // blue backdrop
+        ppu.palette_ram[1] = 0x30; // white
+        ppu.palette_ram[2] = 0x25; // magenta
+        ppu.clear_nametable(0, 0);
+        ppu.set_tile(0, 0, 0, 1);
+        // Row 31 col 0 reads nametable byte 31*32 + 0 = 992 (attr[32]).
+        ppu.nametables[0][31 * 32] = 2;
+
+        let mut indices = [0u8; NES_PIXEL_COUNT];
+        ppu.render_indexed(&mut indices, &chr);
+
+        // Scanline 0 reads row 31 fine_y 7 -> tile_id = nametables[0][992] = 2 -> color 0x25.
+        assert_eq!(indices[0], 0x25);
+        // Scanline 1..=8 reads nametable row 0 (tile 1 -> color 0x30), shifted down 1 px!
+        assert_eq!(indices[NES_WIDTH], 0x30);
+        assert_eq!(indices[8 * NES_WIDTH], 0x30);
+        // Scanline 9 reads nametable row 1 (blank tile 0 -> backdrop 0x11).
+        assert_eq!(indices[9 * NES_WIDTH], 0x11);
     }
 }
