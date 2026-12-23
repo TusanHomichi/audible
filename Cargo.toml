@@ -29,15 +29,15 @@ bevy = { version = "0.20.1", default-features = false, features = ["2d", "ui", "
 clap = { version = "4", features = ["derive"] }
 # reborn-kit is pinned by commit: Renovate moves `rev` (and Cargo.lock) with
 # the kit's main branch, and crane vendors it offline from the lockfile.
-kit-audio = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "e2f954bc3f8e38ba30759bd7adb26f4e933db169" }
-kit-bevy-host = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "e2f954bc3f8e38ba30759bd7adb26f4e933db169" }
-kit-bevy-shell = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "e2f954bc3f8e38ba30759bd7adb26f4e933db169" }
-kit-diag = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "e2f954bc3f8e38ba30759bd7adb26f4e933db169" }
-kit-io = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "e2f954bc3f8e38ba30759bd7adb26f4e933db169" }
-kit-oracle = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "e2f954bc3f8e38ba30759bd7adb26f4e933db169" }
-kit-pack = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "e2f954bc3f8e38ba30759bd7adb26f4e933db169" }
-kit-settings = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "e2f954bc3f8e38ba30759bd7adb26f4e933db169" }
-kit-viewport = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "e2f954bc3f8e38ba30759bd7adb26f4e933db169" }
+kit-audio = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "b0c9214f3c34cfeae4b80d33721d576c3ee41fd6" }
+kit-bevy-host = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "b0c9214f3c34cfeae4b80d33721d576c3ee41fd6" }
+kit-bevy-shell = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "b0c9214f3c34cfeae4b80d33721d576c3ee41fd6", features = ["audio"] }
+kit-diag = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "b0c9214f3c34cfeae4b80d33721d576c3ee41fd6" }
+kit-io = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "b0c9214f3c34cfeae4b80d33721d576c3ee41fd6" }
+kit-oracle = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "b0c9214f3c34cfeae4b80d33721d576c3ee41fd6" }
+kit-pack = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "b0c9214f3c34cfeae4b80d33721d576c3ee41fd6" }
+kit-settings = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "b0c9214f3c34cfeae4b80d33721d576c3ee41fd6" }
+kit-viewport = { git = "https://github.com/TusanHomichi/reborn-kit", rev = "b0c9214f3c34cfeae4b80d33721d576c3ee41fd6" }
 png = "0.18"
 rp2a03 = "0.1.1"
 schemars = "1.2"

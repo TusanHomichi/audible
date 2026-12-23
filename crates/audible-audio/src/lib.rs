@@ -21,8 +21,8 @@ use kit_pack::source::RelPath;
 pub use apu::{AUDIO_SAMPLE_RATE, NesApu, nsf_stream, render_nsf_pcm, silent_nes_stream};
 pub use audible_core::ApuWrite;
 pub use kit_audio::{
-    AudioError, DecodedPcm, ExternalMusicSource, PcmSampleSource, Source, StereoStream,
-    decode_audio_bytes, decode_audio_file,
+    AudioError, DecodedPcm, ExternalMusicSource, LiveSendError, LiveStreamStats, PcmSampleSource,
+    Source, StereoStream, decode_audio_bytes, decode_audio_file,
 };
 pub use live::{
     LiveRp2a03Command, LiveRp2a03Handle, LiveRp2a03Session, LiveRp2a03Stats, live_rp2a03_stream,

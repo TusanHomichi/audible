@@ -3,10 +3,12 @@
 //! [`kit_audio::StereoStream`].
 
 use std::num::NonZeroU32;
-use std::sync::{Arc, Mutex, mpsc};
 
 use audible_core::{MusicTrack, SfxCue};
-use kit_audio::StereoStream;
+use kit_audio::{
+    LiveAudioEngine, LiveSendError, LiveStreamConfig, LiveStreamHandle, LiveStreamStats,
+    StereoStream, live_stereo_stream,
+};
 use rp2a03::{ApuChannelSnapshot, OutputFilter};
 
 use crate::apu::{AUDIO_SAMPLE_RATE, NesApu};
@@ -147,49 +149,82 @@ impl LiveRp2a03Session {
     }
 }
 
-/// Thread-safe control handle for a streaming [`LiveRp2a03Session`].
+impl LiveAudioEngine for LiveRp2a03Session {
+    type Command = LiveRp2a03Command;
+
+    fn apply(&mut self, cmd: Self::Command) {
+        LiveRp2a03Session::apply(self, cmd);
+    }
+
+    fn render_stereo(&mut self, interleaved_out: &mut [f32]) {
+        LiveRp2a03Session::render_stereo(self, interleaved_out);
+    }
+}
+
+/// Thread-safe control handle for a streaming [`LiveRp2a03Session`] backed by
+/// [`kit_audio::LiveStreamHandle`].
 #[derive(Clone, Debug)]
 pub struct LiveRp2a03Handle {
-    tx: Arc<Mutex<mpsc::Sender<LiveRp2a03Command>>>,
+    inner: LiveStreamHandle<LiveRp2a03Command>,
 }
 
 impl LiveRp2a03Handle {
-    /// Sends a command to the live RP2A03 audio stream. Returns `false` if dropped.
-    pub fn send(&self, cmd: LiveRp2a03Command) -> bool {
-        self.tx
-            .lock()
-            .ok()
-            .is_some_and(|sender| sender.send(cmd).is_ok())
+    /// Attempts to enqueue a command without blocking the audio callback.
+    ///
+    /// Returns [`LiveSendError::Full`] if the bounded queue is saturated or
+    /// [`LiveSendError::Disconnected`] if the stream was shut down or dropped.
+    pub fn try_send(&self, cmd: LiveRp2a03Command) -> Result<(), LiveSendError<LiveRp2a03Command>> {
+        self.inner.try_send(cmd)
     }
 
     /// Starts or switches to `track` on the shared RP2A03 chip.
-    pub fn play_music(&self, track: MusicTrack) -> bool {
-        self.send(LiveRp2a03Command::PlayMusic(track))
+    pub fn play_music(&self, track: MusicTrack) -> Result<(), LiveSendError<LiveRp2a03Command>> {
+        self.try_send(LiveRp2a03Command::PlayMusic(track))
     }
 
     /// Silences music playback on the shared RP2A03 chip.
-    pub fn stop_music(&self) -> bool {
-        self.send(LiveRp2a03Command::StopMusic)
+    pub fn stop_music(&self) -> Result<(), LiveSendError<LiveRp2a03Command>> {
+        self.try_send(LiveRp2a03Command::StopMusic)
     }
 
     /// Triggers a one-shot hardware SFX cue on the shared RP2A03 chip.
-    pub fn play_sfx(&self, cue: SfxCue) -> bool {
-        self.send(LiveRp2a03Command::PlaySfx(cue))
+    pub fn play_sfx(&self, cue: SfxCue) -> Result<(), LiveSendError<LiveRp2a03Command>> {
+        self.try_send(LiveRp2a03Command::PlaySfx(cue))
     }
 
     /// Updates relative music and SFX mix gains (`0.0..=1.0`).
-    pub fn set_gains(&self, music: f32, sfx: f32) -> bool {
-        self.send(LiveRp2a03Command::SetGains { music, sfx })
+    pub fn set_gains(&self, music: f32, sfx: f32) -> Result<(), LiveSendError<LiveRp2a03Command>> {
+        self.try_send(LiveRp2a03Command::SetGains { music, sfx })
     }
 
     /// Updates the RP2A03 analog output filter mode live.
-    pub fn set_output_filter(&self, filter: OutputFilter) -> bool {
-        self.send(LiveRp2a03Command::SetOutputFilter(filter))
+    pub fn set_output_filter(
+        &self,
+        filter: OutputFilter,
+    ) -> Result<(), LiveSendError<LiveRp2a03Command>> {
+        self.try_send(LiveRp2a03Command::SetOutputFilter(filter))
     }
 
     /// Resets the RP2A03 chip and sequencer.
-    pub fn reset(&self) -> bool {
-        self.send(LiveRp2a03Command::Reset)
+    pub fn reset(&self) -> Result<(), LiveSendError<LiveRp2a03Command>> {
+        self.try_send(LiveRp2a03Command::Reset)
+    }
+
+    /// Requests clean stream shutdown.
+    pub fn shutdown(&self) {
+        self.inner.shutdown();
+    }
+
+    /// Returns `true` while the stream has not been shut down or dropped.
+    #[must_use]
+    pub fn is_connected(&self) -> bool {
+        self.inner.is_connected()
+    }
+
+    /// Returns live stream transport telemetry.
+    #[must_use]
+    pub fn stats(&self) -> LiveStreamStats {
+        self.inner.stats()
     }
 }
 
@@ -197,26 +232,15 @@ impl LiveRp2a03Handle {
 /// [`LiveRp2a03Session`] and returns its thread-safe [`LiveRp2a03Handle`].
 #[must_use]
 pub fn live_rp2a03_stream() -> (LiveRp2a03Handle, StereoStream) {
-    let (tx, rx) = mpsc::channel::<LiveRp2a03Command>();
-    let mut session = LiveRp2a03Session::new();
-    let stream = StereoStream::new(
-        NonZeroU32::new(AUDIO_SAMPLE_RATE).expect("non-zero rate"),
-        move |out| {
-            while let Ok(cmd) = rx.try_recv() {
-                session.apply(cmd);
-            }
-            session.render_stereo(out);
-        },
-    );
-    let handle = LiveRp2a03Handle {
-        tx: Arc::new(Mutex::new(tx)),
-    };
-    (handle, stream)
+    let rate = NonZeroU32::new(AUDIO_SAMPLE_RATE).expect("non-zero rate");
+    let (inner, stream) = live_stereo_stream(LiveRp2a03Session::new(), LiveStreamConfig::new(rate));
+    (LiveRp2a03Handle { inner }, stream)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kit_audio::verify::{analyze_stereo_pcm, verify_block_size_invariance};
 
     #[test]
     fn live_session_shares_rp2a03_between_music_and_sfx_deterministically() {
@@ -240,13 +264,53 @@ mod tests {
     }
 
     #[test]
+    fn live_session_render_is_invariant_across_nmi_blocks_and_stable_across_callback_blocks() {
+        // Multiples of the 800-frame NMI cadence render bit-for-bit identically.
+        let reference = verify_block_size_invariance(4_000, &[800, 1_600, 4_000], || {
+            let mut session = LiveRp2a03Session::new();
+            session.apply(LiveRp2a03Command::PlayMusic(MusicTrack::OnField));
+            session.apply(LiveRp2a03Command::PlaySfx(SfxCue::Whistle));
+            move |out: &mut [f32]| session.render_stereo(out)
+        })
+        .expect("LiveRp2a03Session::render_stereo must be bit-identical across NMI multiples");
+        let metrics = analyze_stereo_pcm(&reference).expect("stereo frames");
+        assert!(metrics.is_audible(1e-3));
+
+        // Arbitrary callback/irregular block sizes split `rp2a03` BLIP blocks
+        // across different boundaries, which can differ by at most 1-2 ULPs.
+        for block_frames in [1usize, 13, 127, 512, 513] {
+            let mut session = LiveRp2a03Session::new();
+            session.apply(LiveRp2a03Command::PlayMusic(MusicTrack::OnField));
+            session.apply(LiveRp2a03Command::PlaySfx(SfxCue::Whistle));
+            let mut actual = vec![0.0_f32; reference.len()];
+            for chunk in actual.chunks_mut(block_frames * 2) {
+                session.render_stereo(chunk);
+            }
+            let max_diff = reference
+                .iter()
+                .zip(actual.iter())
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0_f32, f32::max);
+            assert!(
+                max_diff < 1e-5,
+                "block_frames={block_frames}: max_diff={max_diff} exceeded BLEP tolerance"
+            );
+            assert!(
+                analyze_stereo_pcm(&actual)
+                    .expect("stereo frames")
+                    .is_audible(1e-3)
+            );
+        }
+    }
+
+    #[test]
     fn streaming_handle_drives_live_rp2a03_stream() {
         let (handle, stream) = live_rp2a03_stream();
-        assert!(handle.play_music(MusicTrack::Title));
-        assert!(handle.play_sfx(SfxCue::Confirm));
+        assert_eq!(handle.play_music(MusicTrack::Title), Ok(()));
+        assert_eq!(handle.play_sfx(SfxCue::Confirm), Ok(()));
         let samples: Vec<f32> = stream.take(3_200).collect();
         assert_eq!(samples.len(), 3_200);
-        assert!(samples.iter().all(|s| s.is_finite()));
-        assert!(samples.iter().any(|&s| s.abs() > 0.05));
+        let metrics = analyze_stereo_pcm(&samples).expect("stereo frames");
+        assert!(metrics.is_audible(0.05));
     }
 }
