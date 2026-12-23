@@ -27,6 +27,8 @@ kit-oracle.workspace = true
 kit-pack.workspace = true
 kit-settings.workspace = true
 kit-viewport.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

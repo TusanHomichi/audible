@@ -45,6 +45,9 @@ pub mod league;
 pub mod menu;
 pub mod pad;
 pub mod ppu;
+pub mod ppu2c02;
+pub mod retail;
+mod retail_render;
 pub mod save;
 pub mod start;
 
@@ -62,6 +65,10 @@ pub use menu::{
 };
 pub use pad::Pad;
 pub use ppu::{FrameBuffer, NES_HEIGHT, NES_PALETTE, NES_RGB_LEN, NES_WIDTH, nes_color};
+pub use ppu2c02::{CHR_1K_BYTES, Ppu2C02, ScanlineBand};
+pub use retail::{
+    RetailBlock4x4, RetailHelmet, RetailNsfTracks, RetailPalettes, RetailPresentation,
+};
 pub use save::{
     SAVE_CHECKSUM_RANGE, SAVE_HEADER_LEN, SAVE_HEADER_RANGE, SAVE_PROTECTED_SPANS, SAVE_RAM_LEN,
     SaveClassifier, SaveError,

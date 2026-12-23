@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use audible_core::{
     AllStarSlot, FormationSet, KitPalette, LeagueData, OffenseStyle, PlayMenuEntry, PlayerData,
+    RetailBlock4x4, RetailHelmet, RetailNsfTracks, RetailPalettes, RetailPresentation,
     ScheduleGame, TeamData, TeamUniform,
 };
 use audible_schema::League;
@@ -12,6 +13,8 @@ use audible_schema::model::{BaseFormation, OffensePreference, Player, Role, Team
 use audible_schema::mount::{self, Mounted};
 use kit_diag::SourceMap;
 use kit_pack::loader::{Content, LoadOptions};
+use kit_pack::source::RelPath;
+use serde::Deserialize;
 
 /// Loaded pack stack ready for [`audible_core::GameSession`] and [`audible_audio::AudioRouter`].
 pub struct LoadedLeague {
@@ -75,7 +78,7 @@ pub fn load_pack_stack(pack_paths: &[PathBuf]) -> Result<LoadedLeague, String> {
     let refs: Vec<_> = opened.iter().collect();
     let mounted = mount::load(&refs, &LoadOptions::default(), &mut sources)
         .map_err(|err| err.render(&sources))?;
-    let league = mounted_to_league_data(&mounted, pack_name);
+    let league = mounted_to_league_data(&mounted, pack_name)?;
     Ok(LoadedLeague {
         league,
         content: mounted.content,
@@ -84,9 +87,39 @@ pub fn load_pack_stack(pack_paths: &[PathBuf]) -> Result<LoadedLeague, String> {
 }
 
 /// Converts a mounted [`Mounted`] pack into dependency-free [`LeagueData`].
-#[must_use]
-pub fn mounted_to_league_data(mounted: &Mounted, pack_name: String) -> LeagueData {
-    league_to_data(&mounted.league, mounted.chr.clone(), pack_name)
+///
+/// # Errors
+///
+/// Returns a diagnostic if an optional `retail/presentation.json` is present
+/// in `mounted.content` but cannot be read or decoded cleanly.
+pub fn mounted_to_league_data(mounted: &Mounted, pack_name: String) -> Result<LeagueData, String> {
+    let mut data = league_to_data(&mounted.league, mounted.chr.clone(), pack_name);
+    if let Some(retail) = load_retail_presentation(&mounted.content)? {
+        for (idx, team) in data.teams.iter_mut().enumerate() {
+            if let Some(abbr) = retail.team_abbrs.get(idx)
+                && !abbr.is_empty()
+            {
+                team.code = abbr.clone();
+            }
+            let city = retail
+                .team_cities
+                .get(idx)
+                .map_or("", String::as_str)
+                .trim();
+            let mascot = retail
+                .team_mascots
+                .get(idx)
+                .map_or("", String::as_str)
+                .trim();
+            if !city.is_empty() && !mascot.is_empty() {
+                team.name = format!("{city} {mascot}");
+            } else if !mascot.is_empty() {
+                team.name = mascot.to_owned();
+            }
+        }
+        data.retail = Some(retail);
+    }
+    Ok(data)
 }
 
 /// Converts a decoded [`League`] and 16-bank CHR image into [`LeagueData`].
@@ -103,10 +136,16 @@ pub fn league_to_data(league: &League, chr_banks: Vec<u8>, pack_name: String) ->
     for (slot, options) in league.plays.menu.iter().enumerate() {
         let is_pass = slot >= 4;
         for opt in options {
+            let run_carrier_actor = if is_pass {
+                0
+            } else {
+                infer_run_carrier_actor(&opt.name)
+            };
             plays.push(PlayMenuEntry {
                 name: opt.name.clone(),
                 formation: opt.formation,
                 is_pass,
+                run_carrier_actor,
             });
         }
     }
@@ -165,7 +204,235 @@ pub fn league_to_data(league: &League, chr_banks: Vec<u8>, pack_name: String) ->
         schedule,
         all_stars,
         chr_banks,
+        retail: None,
     }
+}
+
+#[derive(Deserialize)]
+struct RetailPalettesJson {
+    title_bg: Vec<u8>,
+    menu_bg: Vec<u8>,
+    menu_sp: Vec<u8>,
+    team_select_bg: Vec<u8>,
+    team_select_sp: Vec<u8>,
+    coin_toss_bg: Vec<u8>,
+    field_bg: Vec<u8>,
+    playbook_bg: Vec<u8>,
+    playbook_sp: Vec<u8>,
+}
+
+#[derive(Deserialize)]
+struct RetailHelmetJson {
+    tiles: [u8; 4],
+    bg_pal: u8,
+    overlays: Vec<[u8; 4]>,
+}
+
+#[derive(Deserialize)]
+struct RetailBlock4x4Json {
+    tiles: Vec<u8>,
+    attr: u8,
+}
+
+#[derive(Deserialize)]
+struct RetailNsfTracksJson {
+    title: u8,
+    menu: u8,
+    play_call: u8,
+    on_field: u8,
+    touchdown: u8,
+    turnover: u8,
+    halftime: u8,
+    post_game: u8,
+}
+
+#[derive(Deserialize)]
+struct RetailPresentationJson {
+    team_abbrs: Vec<String>,
+    team_cities: Vec<String>,
+    team_mascots: Vec<String>,
+    big_font_top: Vec<u8>,
+    big_font_bot: Vec<u8>,
+    palettes: RetailPalettesJson,
+    menu_shield_oam: Vec<[u8; 2]>,
+    team_helmets: Vec<RetailHelmetJson>,
+    title_start_bytes: Vec<u8>,
+    title_copyright: String,
+    title_licensee: String,
+    title_licensed_by: String,
+    #[serde(default)]
+    title_logo_blocks: Vec<RetailBlock4x4Json>,
+    menu_brand: String,
+    menu_subtitle: String,
+    menu_header_attrs: Vec<u8>,
+    menu_box_header: String,
+    main_menu_rows: Vec<String>,
+    preseason_modes: Vec<String>,
+    team_select_left: String,
+    team_select_right: String,
+    conf1_banner: Vec<u8>,
+    conf2_banner: Vec<u8>,
+    stadium_blocks: Vec<RetailBlock4x4Json>,
+    midfield_50_blocks: Vec<RetailBlock4x4Json>,
+    nsf_tracks: RetailNsfTracksJson,
+}
+
+fn infer_run_carrier_actor(play_name: &str) -> u8 {
+    let n = play_name.trim();
+    if n.contains("QB RUN") || n.contains("QBSNEAK") || n.contains("SHOTGUN SWEEP") {
+        0 // QB1
+    } else if n.contains("WR REVERSE L") {
+        4 // WR2
+    } else if n.contains("WR REVERSE") || n.contains("REVERSE PITCH") {
+        3 // WR1
+    } else if n.contains("TOSS SWEEP")
+        || n.contains("CROSS")
+        || n.contains("SLOT OFFTACKLE")
+        || n.contains("PITCH L OPEN")
+        || n.contains("PRO T DIVE")
+        || n.contains("FB POWER DIVE")
+        || n.contains("SHOTGUN C DRAW")
+    {
+        2 // RB2
+    } else {
+        1 // RB1
+    }
+}
+
+fn to_arr<const N: usize>(field: &str, v: &[u8]) -> Result<[u8; N], String> {
+    v.try_into().map_err(|_| {
+        format!(
+            "retail/presentation.json: expected {N} bytes for `{field}`, found {}",
+            v.len()
+        )
+    })
+}
+
+fn load_retail_presentation(content: &Content) -> Result<Option<RetailPresentation>, String> {
+    let rel = RelPath::parse("retail/presentation.json")
+        .map_err(|err| format!("invalid retail presentation path: {err:?}"))?;
+    let Some(asset) = content.asset(&rel) else {
+        return Ok(None);
+    };
+    let bytes = asset
+        .read()
+        .map_err(|err| format!("failed to read retail/presentation.json: {err}"))?;
+    let raw: RetailPresentationJson = serde_json::from_slice(&bytes)
+        .map_err(|err| format!("failed to parse retail/presentation.json: {err}"))?;
+
+    let palettes = RetailPalettes {
+        title_bg: to_arr("palettes.title_bg", &raw.palettes.title_bg)?,
+        menu_bg: to_arr("palettes.menu_bg", &raw.palettes.menu_bg)?,
+        menu_sp: to_arr("palettes.menu_sp", &raw.palettes.menu_sp)?,
+        team_select_bg: to_arr("palettes.team_select_bg", &raw.palettes.team_select_bg)?,
+        team_select_sp: to_arr("palettes.team_select_sp", &raw.palettes.team_select_sp)?,
+        coin_toss_bg: to_arr("palettes.coin_toss_bg", &raw.palettes.coin_toss_bg)?,
+        field_bg: to_arr("palettes.field_bg", &raw.palettes.field_bg)?,
+        playbook_bg: to_arr("palettes.playbook_bg", &raw.palettes.playbook_bg)?,
+        playbook_sp: to_arr("palettes.playbook_sp", &raw.palettes.playbook_sp)?,
+    };
+
+    let team_helmets: Vec<RetailHelmet> = raw
+        .team_helmets
+        .into_iter()
+        .map(|h| RetailHelmet {
+            tiles: h.tiles,
+            bg_pal: h.bg_pal,
+            overlays: h.overlays,
+        })
+        .collect();
+    if team_helmets.len() != 28 {
+        return Err(format!(
+            "retail/presentation.json: expected 28 `team_helmets`, found {}",
+            team_helmets.len()
+        ));
+    }
+    if raw.team_abbrs.len() < 28 || raw.team_cities.len() < 28 || raw.team_mascots.len() < 28 {
+        return Err(
+            "retail/presentation.json: expected at least 28 team_abbrs, team_cities, and team_mascots"
+                .to_owned(),
+        );
+    }
+
+    let mut title_logo_blocks = Vec::with_capacity(raw.title_logo_blocks.len());
+    for blk in raw.title_logo_blocks {
+        title_logo_blocks.push(RetailBlock4x4 {
+            tiles: to_arr("title_logo_blocks[].tiles", &blk.tiles)?,
+            attr: blk.attr,
+        });
+    }
+    if title_logo_blocks.len() != 15 {
+        return Err(format!(
+            "retail/presentation.json: expected 15 `title_logo_blocks`, found {}",
+            title_logo_blocks.len()
+        ));
+    }
+
+    let mut stadium_blocks = Vec::with_capacity(raw.stadium_blocks.len());
+    for blk in raw.stadium_blocks {
+        stadium_blocks.push(RetailBlock4x4 {
+            tiles: to_arr("stadium_blocks[].tiles", &blk.tiles)?,
+            attr: blk.attr,
+        });
+    }
+    if stadium_blocks.len() != 10 {
+        return Err(format!(
+            "retail/presentation.json: expected 10 `stadium_blocks`, found {}",
+            stadium_blocks.len()
+        ));
+    }
+
+    let mut midfield_50_blocks = Vec::with_capacity(raw.midfield_50_blocks.len());
+    for blk in raw.midfield_50_blocks {
+        midfield_50_blocks.push(RetailBlock4x4 {
+            tiles: to_arr("midfield_50_blocks[].tiles", &blk.tiles)?,
+            attr: blk.attr,
+        });
+    }
+    if midfield_50_blocks.len() != 6 {
+        return Err(format!(
+            "retail/presentation.json: expected 6 `midfield_50_blocks`, found {}",
+            midfield_50_blocks.len()
+        ));
+    }
+
+    Ok(Some(RetailPresentation {
+        team_abbrs: raw.team_abbrs,
+        team_cities: raw.team_cities,
+        team_mascots: raw.team_mascots,
+        big_font_top: to_arr("big_font_top", &raw.big_font_top)?,
+        big_font_bot: to_arr("big_font_bot", &raw.big_font_bot)?,
+        palettes,
+        menu_shield_oam: raw.menu_shield_oam,
+        team_helmets,
+        title_start_bytes: raw.title_start_bytes,
+        title_copyright: raw.title_copyright,
+        title_licensee: raw.title_licensee,
+        title_licensed_by: raw.title_licensed_by,
+        title_logo_blocks,
+        menu_brand: raw.menu_brand,
+        menu_subtitle: raw.menu_subtitle,
+        menu_header_attrs: to_arr("menu_header_attrs", &raw.menu_header_attrs)?,
+        menu_box_header: raw.menu_box_header,
+        main_menu_rows: raw.main_menu_rows,
+        preseason_modes: raw.preseason_modes,
+        team_select_left: raw.team_select_left,
+        team_select_right: raw.team_select_right,
+        conf1_banner: raw.conf1_banner,
+        conf2_banner: raw.conf2_banner,
+        stadium_blocks,
+        midfield_50_blocks,
+        nsf_tracks: RetailNsfTracks {
+            title: raw.nsf_tracks.title,
+            menu: raw.nsf_tracks.menu,
+            play_call: raw.nsf_tracks.play_call,
+            on_field: raw.nsf_tracks.on_field,
+            touchdown: raw.nsf_tracks.touchdown,
+            turnover: raw.nsf_tracks.turnover,
+            halftime: raw.nsf_tracks.halftime,
+            post_game: raw.nsf_tracks.post_game,
+        },
+    }))
 }
 
 fn convert_team(idx: usize, team: &Team, roster: &[Player], playbook: [u8; 8]) -> TeamData {

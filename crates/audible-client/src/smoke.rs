@@ -5,11 +5,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use audible_audio::{LiveRp2a03Command, LiveRp2a03Session};
+use audible_audio::{LiveRp2a03Command, LiveRp2a03Session, OutputFilter, render_nsf_pcm};
 use audible_core::{
-    AudioEvent, FrameBuffer, GameScreen, GameSession, MatchPhase, NES_HEIGHT, NES_WIDTH, Pad,
-    StartStage, StartupCondition,
+    AudioEvent, FrameBuffer, GameScreen, GameSession, MatchPhase, MusicTrack, NES_HEIGHT,
+    NES_WIDTH, Pad, StartStage, StartupCondition,
 };
+use kit_pack::source::RelPath;
 
 use crate::league_load::{discover_default_pack, load_pack_stack};
 
@@ -95,6 +96,27 @@ pub fn run_pack_smoke_with_dump(
 
     let loaded = load_pack_stack(&resolved)?;
     let pack_name = loaded.league.pack_name.clone();
+    // An imported retail pack must include and cleanly render `audio/soundtrack.nsf`.
+    if let Some(ref retail) = loaded.league.retail {
+        let rel = RelPath::parse("audio/soundtrack.nsf")
+            .map_err(|err| format!("invalid soundtrack path: {err:?}"))?;
+        let asset = loaded
+            .content
+            .asset(&rel)
+            .ok_or_else(|| "retail pack is missing required audio/soundtrack.nsf".to_owned())?;
+        let bytes = asset
+            .read()
+            .map_err(|err| format!("failed to read audio/soundtrack.nsf: {err}"))?;
+        let song = Some(retail.nsf_track_for(MusicTrack::Title));
+        let pcm = render_nsf_pcm(&bytes, song, OutputFilter::NesAnalog, 16_000)
+            .map_err(|err| format!("mounted soundtrack.nsf failed to render: {err}"))?;
+        let nsf_peak = pcm.samples().iter().fold(0.0_f32, |m, &s| m.max(s.abs()));
+        if nsf_peak <= 0.02 {
+            return Err(format!(
+                "mounted soundtrack.nsf produced silent output (peak={nsf_peak})"
+            ));
+        }
+    }
     let mut session = GameSession::new(loaded.league, StartupCondition::ValidExisting);
     let mut apu = LiveRp2a03Session::new();
     let mut fb = FrameBuffer::new();

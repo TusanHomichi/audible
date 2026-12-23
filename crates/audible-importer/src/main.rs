@@ -12,9 +12,13 @@ fn run(rom: PathBuf, out: PathBuf) -> Result<(), String> {
     let started = Instant::now();
     let bytes = std::fs::read(&rom).map_err(|e| format!("{}: {e}", rom.display()))?;
     let import = audible_importer::import(&bytes, &RETAIL_US).map_err(|e| e.to_string())?;
+    let cart = audible_importer::cartridge::Cartridge::parse(&bytes).map_err(|e| e.to_string())?;
     let decoded = started.elapsed();
-    let files =
+    let mut files =
         pack::files(&Manifest::base(), &import.league, &import.chr).map_err(|e| e.to_string())?;
+    files.extend(audible_importer::retail_assets::extract_pack_files(
+        &cart.prg,
+    )?);
     pack::write_verified(&out, &files, &import).map_err(|e| format!("{}: {e}", out.display()))?;
     let written = started.elapsed();
     let league = &import.league;

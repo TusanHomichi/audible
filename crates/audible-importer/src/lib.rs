@@ -19,6 +19,7 @@ pub mod ines;
 pub mod layout;
 pub mod pack;
 pub mod retail;
+pub mod retail_assets;
 mod tables;
 
 use audible_schema::League;

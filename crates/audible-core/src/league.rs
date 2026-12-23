@@ -213,6 +213,24 @@ pub struct PlayMenuEntry {
     pub formation: u8,
     /// `false` for run slots (`0..4`), `true` for pass slots (`4..8`).
     pub is_pass: bool,
+    /// Primary offensive skill actor index (`0 = QB1`, `1 = RB1`, `2 = RB2`,
+    /// `3 = WR1`, `4 = WR2`, `5 = TE1`) that receives the handoff on run plays.
+    pub run_carrier_actor: u8,
+}
+
+impl PlayMenuEntry {
+    /// Maps [`Self::run_carrier_actor`] to its 30-slot roster index (`0..30`).
+    #[must_use]
+    pub const fn run_carrier_roster_slot(&self) -> usize {
+        match self.run_carrier_actor {
+            0 => 0,
+            2 => 3,
+            3 => 6,
+            4 => 7,
+            5 => 10,
+            _ => 2,
+        }
+    }
 }
 
 /// One scheduled season matchup.
@@ -254,6 +272,8 @@ pub struct LeagueData {
     pub all_stars: [Vec<AllStarSlot>; 2],
     /// Decoded 16 × 8 KiB NES CHR tile banks (`131,072` bytes when mounted).
     pub chr_banks: Vec<u8>,
+    /// Optional retail presentation assets loaded from `packs/base/retail/presentation.json`.
+    pub retail: Option<crate::retail::RetailPresentation>,
 }
 
 impl LeagueData {
@@ -276,6 +296,7 @@ impl LeagueData {
                 },
                 formation: 5,
                 is_pass,
+                run_carrier_actor: 1,
             }
         })
     }
@@ -300,15 +321,29 @@ impl LeagueData {
                 .unwrap_or_else(|| default_player(slot));
             roster.push(player);
         }
-        let (code, name, jersey, pants) = if conf == 0 {
+        let (default_code, default_name, jersey, pants) = if conf == 0 {
             ("C1S", "CONF 1 STARS", 0x16, 0x30)
         } else {
             ("C2S", "CONF 2 STARS", 0x12, 0x30)
         };
+        let code = self
+            .retail
+            .as_ref()
+            .and_then(|r| r.team_abbrs.get(LEAGUE_TEAMS + conf))
+            .filter(|s| !s.is_empty())
+            .cloned()
+            .unwrap_or_else(|| default_code.to_owned());
+        let name = self
+            .retail
+            .as_ref()
+            .and_then(|r| r.team_mascots.get(LEAGUE_TEAMS + conf))
+            .filter(|s| !s.is_empty())
+            .cloned()
+            .unwrap_or_else(|| default_name.to_owned());
         TeamData {
             id: (LEAGUE_TEAMS + conf) as u8,
-            code: code.to_owned(),
-            name: name.to_owned(),
+            code,
+            name,
             conference: conf as u8,
             offense_style: OffenseStyle::LeanPass,
             base_formation: FormationSet::TwoWide,
@@ -415,6 +450,7 @@ impl LeagueData {
                     name: name.to_owned(),
                     formation: 5 + (slot as u8 % 4),
                     is_pass,
+                    run_carrier_actor: 1,
                 });
             }
         }
@@ -452,6 +488,7 @@ impl LeagueData {
             schedule,
             all_stars,
             chr_banks: Vec::new(),
+            retail: None,
         }
     }
 }

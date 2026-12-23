@@ -181,7 +181,18 @@ fn sync_audio_bridge(
                 if let Some(prev) = bridge.external_music_entity.take() {
                     commands.entity(prev).despawn();
                 }
-                match AudioRouter::resolve_music(host.content(), track, &audio_settings) {
+                let soundtrack_song = host
+                    .session()
+                    .league()
+                    .retail
+                    .as_ref()
+                    .map(|r| r.nsf_track_for(track));
+                match AudioRouter::resolve_music(
+                    host.content(),
+                    track,
+                    soundtrack_song,
+                    &audio_settings,
+                ) {
                     ResolvedMusic::BuiltinRp2a03(t) => {
                         if let Some(chip) = &bridge.chip_handle {
                             chip.play_music(t);
