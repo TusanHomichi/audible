@@ -35,6 +35,9 @@ pub const CHR_DIR: &str = "chr";
 /// Directory of optional audio tracks and sound effects in a pack.
 pub const AUDIO_DIR: &str = "audio";
 
+/// Directory of optional retail presentation assets extracted from a user ROM.
+pub const RETAIL_DIR: &str = "retail";
+
 /// CHR banks of 8 KiB, one sheet each.
 pub const CHR_BANKS: usize = 16;
 
@@ -56,6 +59,10 @@ pub const PRESENTATION: PresentationPolicy = PresentationPolicy {
         AssetPattern {
             dir: AUDIO_DIR,
             extensions: &["nsf", "nsfe", "ogg", "wav"],
+        },
+        AssetPattern {
+            dir: RETAIL_DIR,
+            extensions: &["json"],
         },
     ],
 };

@@ -27,8 +27,61 @@ const TITLE_STARS: [(i32, i32, u8); 14] = [
 ];
 
 impl GameSession {
+    fn retail_2c02(&self) -> Option<&crate::retail::RetailPresentation> {
+        self.league
+            .retail
+            .as_ref()
+            .filter(|_| self.league.chr_banks.len() >= 128 * 1024)
+    }
+
     /// Renders the current `256 x 240` NES PPU frame into `fb`.
     pub fn render(&self, fb: &mut FrameBuffer) {
+        if let Some(retail) = self.retail_2c02() {
+            match &self.screen {
+                GameScreen::Startup => match self.startup.stage() {
+                    StartStage::Title | StartStage::TitleToMenu => {
+                        crate::retail_render::render_retail_title(self, retail, fb);
+                        return;
+                    }
+                    StartStage::Menu | StartStage::Selected { .. } => {
+                        crate::retail_render::render_retail_main_menu(self, retail, fb);
+                        return;
+                    }
+                    _ => {}
+                },
+                GameScreen::PreseasonMode { cursor } => {
+                    crate::retail_render::render_retail_preseason_mode(self, retail, *cursor, fb);
+                    return;
+                }
+                GameScreen::PreseasonSelect {
+                    away_idx,
+                    home_idx,
+                    picking_home,
+                    ..
+                } => {
+                    crate::retail_render::render_retail_team_select(
+                        self,
+                        retail,
+                        *away_idx,
+                        *home_idx,
+                        *picking_home,
+                        fb,
+                    );
+                    return;
+                }
+                GameScreen::Match { state, .. } => {
+                    crate::retail_render::render_retail_match(
+                        state,
+                        retail,
+                        &self.league.chr_banks,
+                        fb,
+                    );
+                    return;
+                }
+                _ => {}
+            }
+        }
+
         match &self.screen {
             GameScreen::Startup => self.render_startup(fb),
             GameScreen::PreseasonMode { cursor } => self.render_preseason_mode(fb, *cursor),

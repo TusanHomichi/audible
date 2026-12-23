@@ -421,13 +421,15 @@ impl MatchState {
         play_guessed: bool,
         audio: &mut Vec<AudioEvent>,
     ) {
-        let is_pass = self.play_for(offense, play_slot).is_pass;
+        let play = self.play_for(offense, play_slot);
+        let is_pass = play.is_pass;
+        let run_carrier = usize::from(play.run_carrier_actor).min(5);
         audio.push(AudioEvent::PlaySfx(SfxCue::Hike));
         if !is_pass {
-            // Instant handoff to RB1 (index 1) for responsive 8-bit running plays.
-            self.ball.carrier = Some(1);
+            // Hand off directly to the play's designated ball carrier.
+            self.ball.carrier = Some(run_carrier);
             if self.control.is_human(offense) {
-                self.user_actor = 1;
+                self.user_actor = run_carrier;
             }
         } else {
             self.ball.carrier = Some(0);

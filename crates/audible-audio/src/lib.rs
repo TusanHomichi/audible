@@ -102,14 +102,17 @@ impl AudioRouter {
 
     /// Resolves `track` against optional mounted `content` using `settings`.
     ///
-    /// Under the default [`AudioSource::AuthenticRp2a03`], pack `.nsf`/`.nsfe`
-    /// assets take priority, falling back to the built-in live RP2A03 register
-    /// sequencer so unmodded playback is always 100% authentic NES hardware audio.
-    /// Under [`AudioSource::ModOverride`], pack `.ogg`/`.wav` assets win first.
+    /// Under the default [`AudioSource::AuthenticRp2a03`], per-track pack
+    /// `.nsfe`/`.nsf` overrides take priority, then a mounted multi-track
+    /// `audio/soundtrack.nsf` when `soundtrack_song` is `Some(song)`, falling
+    /// back to the built-in live RP2A03 register sequencer so unmodded playback
+    /// is always 100% authentic NES hardware audio. Under
+    /// [`AudioSource::ModOverride`], pack `.ogg`/`.wav` assets win first.
     #[must_use]
     pub fn resolve_music(
         content: Option<&Content>,
         track: MusicTrack,
+        soundtrack_song: Option<u8>,
         settings: &AudioSettings,
     ) -> ResolvedMusic {
         let stem = track.asset_stem();
@@ -122,6 +125,15 @@ impl AudioRouter {
                 ],
             )
             .map(|bytes| ResolvedMusic::Nsf { bytes, song: None })
+            .or_else(|| {
+                let song = soundtrack_song?;
+                read_first_asset(c, &["audio/soundtrack.nsf".to_owned()]).map(|bytes| {
+                    ResolvedMusic::Nsf {
+                        bytes,
+                        song: Some(song),
+                    }
+                })
+            })
         });
         let external = content.and_then(|c| {
             read_first_asset(
@@ -194,7 +206,7 @@ mod tests {
             OutputFilter::NesAnalog
         );
         assert_eq!(
-            AudioRouter::resolve_music(None, MusicTrack::Title, &settings),
+            AudioRouter::resolve_music(None, MusicTrack::Title, Some(32), &settings),
             ResolvedMusic::BuiltinRp2a03(MusicTrack::Title)
         );
         assert_eq!(

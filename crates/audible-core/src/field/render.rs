@@ -109,7 +109,12 @@ impl MatchState {
             fb.draw_text_centered(229, hint, nes_color(0x30));
         }
 
-        // 7. Phase-specific overlays
+        // 7. Phase-specific and pause overlays
+        self.render_overlays(fb);
+    }
+
+    /// Draws active pre-snap read banner, play-outcome banners, and pause modal.
+    pub(crate) fn render_overlays(&self, fb: &mut FrameBuffer) {
         match &self.phase {
             MatchPhase::PreSnap { play_guessed, .. } => {
                 if *play_guessed {
@@ -292,7 +297,7 @@ impl MatchState {
         fb.draw_text(158, 14, &home_label, white);
     }
 
-    fn active_side_player_label(&self, side: TeamSide) -> String {
+    pub(crate) fn active_side_player_label(&self, side: TeamSide) -> String {
         let slot = if let Some(ci) = self.ball.carrier
             && let Some(a) = self.actors.get(ci)
             && a.side == side

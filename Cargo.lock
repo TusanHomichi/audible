@@ -452,6 +452,8 @@ dependencies = [
  "kit-pack",
  "kit-settings",
  "kit-viewport",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 

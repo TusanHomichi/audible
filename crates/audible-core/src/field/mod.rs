@@ -135,6 +135,19 @@ enum ActorRole {
     Db,
 }
 
+/// Screen-space descriptor for one on-field actor used by the 2C02 OAM renderer.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ActorRenderInfo {
+    pub side: TeamSide,
+    pub px: i32,
+    pub py: i32,
+    pub facing_right: bool,
+    pub anim_tick: u8,
+    pub diving: bool,
+    pub is_controlled: bool,
+    pub is_target: bool,
+}
+
 #[derive(Debug, Clone, Copy)]
 struct FieldActor {
     side: TeamSide,
@@ -459,12 +472,58 @@ impl MatchState {
         }
     }
 
-    pub(super) fn play_for(&self, side: TeamSide, slot: u8) -> &PlayMenuEntry {
+    pub(crate) fn play_for(&self, side: TeamSide, slot: u8) -> &PlayMenuEntry {
         let idx = usize::from(slot % 8);
         match side {
             TeamSide::Away => &self.away_plays[idx],
             TeamSide::Home => &self.home_plays[idx],
         }
+    }
+
+    /// Current horizontal camera left-edge in field yards.
+    pub(crate) const fn camera_x_yards(&self) -> f32 {
+        self.camera_x
+    }
+
+    /// Current screen-space `(x, y)` of the football when airborne or on a tee.
+    pub(crate) fn ball_screen_pos(&self) -> Option<(i32, i32)> {
+        if self.ball.in_flight || self.ball.carrier.is_none() {
+            let bx = self.yard_to_px_x(self.ball.x);
+            let by = Self::yard_to_px_y(self.ball.y) - (self.ball.z * 5.0).round() as i32;
+            Some((bx, by))
+        } else {
+            None
+        }
+    }
+
+    /// Y-sorted screen-space actor descriptors for 8×16 2C02 OAM rendering.
+    pub(crate) fn actor_render_list(&self) -> Vec<ActorRenderInfo> {
+        let mut order: Vec<usize> = (0..self.actors.len()).collect();
+        order.sort_by(|&a, &b| self.actors[a].y.total_cmp(&self.actors[b].y));
+        let passing = matches!(
+            self.phase,
+            MatchPhase::LivePlay {
+                is_pass: true,
+                pass_thrown: false,
+                ..
+            }
+        );
+        order
+            .into_iter()
+            .map(|idx| {
+                let a = self.actors[idx];
+                ActorRenderInfo {
+                    side: a.side,
+                    px: self.yard_to_px_x(a.x),
+                    py: Self::yard_to_px_y(a.y),
+                    facing_right: a.facing_right,
+                    anim_tick: a.anim_tick,
+                    diving: a.dive_timer > 0,
+                    is_controlled: self.control.is_human(a.side) && idx == self.user_actor,
+                    is_target: passing && idx == self.pass_target,
+                }
+            })
+            .collect()
     }
 
     /// Advances the match by one 60 Hz frame, appending any triggered audio cues.
