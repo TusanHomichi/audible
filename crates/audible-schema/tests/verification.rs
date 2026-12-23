@@ -121,6 +121,7 @@ fn public_verifier_consumes_the_local_core_and_the_pack_stacks_kit_revision() {
 #[test]
 fn client_crate_shares_kit_revision_and_portable_layers_stay_bevy_free() {
     let ws = Workspace::load();
+    let audio = ws.member("audible-audio");
     let core = ws.member("audible-core");
     let schema = ws.member(env!("CARGO_PKG_NAME"));
     let importer = ws.member("audible-importer");
@@ -140,7 +141,7 @@ fn client_crate_shares_kit_revision_and_portable_layers_stay_bevy_free() {
     );
 
     // Portable crates must never take runtime, dev, or build deps on Bevy or audible-client.
-    for portable in [core, schema, importer, verifier] {
+    for portable in [audio, core, schema, importer, verifier] {
         for dep in &portable.dependencies {
             assert!(
                 !is_bevy_or_client_dep(&dep.name),

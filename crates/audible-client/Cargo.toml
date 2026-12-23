@@ -1,6 +1,6 @@
 [package]
 name = "audible-client"
-description = "Bevy 0.20.1 input and offscreen readback diagnostics for Audible's startup clock on kit-bevy-host."
+description = "Bevy 0.20.1 playable NES football client, RP2A03 audio host, and startup readback diagnostics for Audible."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,12 +13,20 @@ name = "audible-client"
 path = "src/main.rs"
 
 [dependencies]
+audible-audio.workspace = true
 audible-core.workspace = true
+audible-schema.workspace = true
 audible-verify.workspace = true
 bevy.workspace = true
+clap.workspace = true
 kit-bevy-host.workspace = true
+kit-bevy-shell.workspace = true
+kit-diag.workspace = true
 kit-io.workspace = true
 kit-oracle.workspace = true
+kit-pack.workspace = true
+kit-settings.workspace = true
+kit-viewport.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -15,11 +15,34 @@ retail ROM required).
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full design and
 milestone roadmap:
 
-- `audible-schema` — the pack documents, their `reborn-kit` type model, rules and generated [schemas](schemas).
+- `audible-schema` — the pack documents, their `reborn-kit` type model, rules, 1:1 settings defaults, and generated [schemas](schemas).
 - `audible-importer` — pure-Rust US NES ROM verifier and base-pack extractor.
-- `audible-core` *(M2, in progress)* — [input timing from power-on through the first menu selection](docs/ARCHITECTURE.md#4-core-simulation-m2) in dependency-free Rust.
-- `audible-verify` *(M2, in progress)* — [`kit-oracle` lockstep verification library](docs/ARCHITECTURE.md#verification) for `audible-core` over caller-supplied reference adapters.
-- `audible-client` runs the [startup diagnostic](#check-input-and-display-timing) through Bevy and `kit-bevy-host`.
+- `audible-core` — dependency-free deterministic 60Hz core: [verified startup timing](docs/ARCHITECTURE.md#4-core-simulation-m2), `256×240` NES 2C02 software PPU renderer, Preseason/Season/Pro Bowl/Team Data modes, and 11-on-11 on-field football simulation.
+- `audible-audio` — Bevy-free NES Ricoh RP2A03 hardware APU synthesizer (`rp2a03` + `kit-audio`), `.nsf`/`.nsfe` streaming player, and content-pack audio router defaulting to authentic NTSC `NesAnalog` output.
+- `audible-verify` — [`kit-oracle` lockstep verification library](docs/ARCHITECTURE.md#verification) for `audible-core` over caller-supplied reference adapters.
+- `audible-client` — playable Bevy 0.20.1 desktop client (`256×240` 1:1 integer-scaled display via `kit-viewport`, live RP2A03 audio, `kit-bevy-shell` overlays, `kit-settings` persistence), headless `smoke` verifier, and [startup diagnostic](#check-input-and-display-timing) on `kit-bevy-host`.
+
+## Play in Bevy
+
+Launch the playable desktop game (mounts `packs/base` when imported, otherwise
+falls back cleanly to `packs/sandbox`):
+
+```sh
+cargo run -p audible-client
+```
+
+Controls: Arrow keys (D-pad), `X` (`A` — select / hike / pass / burst / tackle),
+`Z` (`B` — back / cycle receiver / dive / switch defender), `Enter` (`Start`),
+`Right Shift` (`Select`), `F1` (controls), `F2` (video & RP2A03 audio options),
+`F4` (cycle RP2A03 analog filter), `F11` (fullscreen), `Ctrl+Q` (quit).
+
+Run the headless end-to-end smoke check (mounts the pack, plays through
+startup into live football, renders `256×240` NES frames, and synthesizes
+RP2A03 stereo audio):
+
+```sh
+cargo run -p audible-client -- smoke
+```
 
 ## Check input and display timing
 

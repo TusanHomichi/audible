@@ -29,8 +29,12 @@ use kit_bevy_host::{
 };
 use kit_oracle::backend::{EmulatorBackend, Identity};
 
+pub mod audio;
+pub mod game_host;
+pub mod league_load;
 pub mod probe;
 pub mod scenario;
+pub mod smoke;
 
 use probe::{
     PROBE_HEIGHT, PROBE_WIDTH, ProbeTelemetry, probe_size, render_probe, verify_probe_observation,
@@ -207,7 +211,7 @@ impl KeyBindings {
         Ok(())
     }
 
-    fn sample_pad(&self, keys: &ButtonInput<KeyCode>) -> Pad {
+    pub(crate) fn sample_pad(&self, keys: &ButtonInput<KeyCode>) -> Pad {
         let mut pad = Pad::EMPTY;
         for (_, button, key) in self.entries() {
             if keys.pressed(key) {

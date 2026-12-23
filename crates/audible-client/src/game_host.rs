@@ -1,0 +1,683 @@
+//! Windowed and headless Bevy 0.20.1 game host driving
+//! [`audible_core::GameSession`] at 60 Hz (`DEFAULT_FIXED_HZ`), presenting its
+//! native `256 x 240` NES PPU framebuffer via `kit-viewport` (1:1 integer-scaled
+//! by default), rendering `F1`/`F2` overlays with `kit-bevy-shell`'s pixel font,
+//! and persisting settings through `kit-settings`.
+
+use std::num::{NonZeroU32, NonZeroU64};
+use std::path::PathBuf;
+
+use audible_core::{
+    AudioEvent, FrameBuffer, GameSession, LeagueData, NES_HEIGHT, NES_WIDTH, StartupCondition,
+};
+use audible_schema::{AspectMode, AudibleSettings, ScalingFilter};
+use bevy::camera::visibility::RenderLayers;
+use bevy::camera::{ClearColorConfig, ScalingMode, Viewport};
+use bevy::prelude::*;
+use bevy::render::view::{DebandDither, Msaa, Tonemapping};
+use bevy::sprite::SpriteAlphaMode;
+use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
+use kit_bevy_host::{DEFAULT_FIXED_HZ, create_rgb_upload_image, upload_rgb24_to_rgba8_image};
+use kit_bevy_shell::{PixelFont, PixelFontMeta};
+use kit_pack::loader::Content;
+use kit_settings::{MigrationContext, Settings, Store};
+use kit_viewport::{Scaling, Size, fit_scale};
+
+use crate::KeyBindings;
+use crate::audio;
+use crate::league_load::{discover_default_pack, load_pack_stack};
+
+/// Pixel font metadata for Audible's desktop shell overlays.
+const PIXEL_FONT_META: PixelFontMeta<'static> = PixelFontMeta {
+    family_name: "Audible Pixel",
+    unique_id: "Audible Pixel 1.0",
+    postscript_name: "AudiblePixel",
+    vendor_tag: *b"AUDB",
+};
+
+/// Minimum initial integer window scale (`256 x 240`).
+pub const MIN_WINDOW_SCALE: u8 = 1;
+/// Default initial integer window scale (`3x` -> `768 x 720`).
+pub const DEFAULT_WINDOW_SCALE: u8 = 3;
+/// Maximum initial integer window scale (`2048 x 1920`).
+pub const MAX_WINDOW_SCALE: u8 = 8;
+
+/// Launch configuration for the interactive Bevy 0.20.1 desktop window.
+#[derive(Debug, Clone)]
+pub struct WindowLaunchConfig {
+    /// Content pack directories in load order (`packs/base` or `packs/sandbox` when empty).
+    pub packs: Vec<PathBuf>,
+    /// Optional explicit `settings.json` path (defaults to `settings.json` in CWD).
+    pub settings_path: PathBuf,
+    /// Startup save condition for the verified [`audible_core::StartMachine`] sequence.
+    pub condition: StartupCondition,
+    /// Optional integer window scale override (`1..=8`).
+    pub scale_override: Option<u8>,
+    /// Optional finite presented frame cap (for bounded headless/Xvfb verification).
+    pub max_frames: Option<NonZeroU64>,
+    /// Disable OS audio device output (used automatically when `max_frames` is set).
+    pub mute_device: bool,
+}
+
+impl Default for WindowLaunchConfig {
+    fn default() -> Self {
+        Self {
+            packs: Vec::new(),
+            settings_path: PathBuf::from(kit_settings::SETTINGS_FILE),
+            condition: StartupCondition::ValidExisting,
+            scale_override: None,
+            max_frames: None,
+            mute_device: false,
+        }
+    }
+}
+
+/// Computes exact initial window pixel dimensions as an integer multiple of `256 x 240`.
+#[must_use]
+pub const fn nes_window_pixel_size(scale: u8) -> (u32, u32) {
+    let clamped = if scale < MIN_WINDOW_SCALE {
+        MIN_WINDOW_SCALE
+    } else if scale > MAX_WINDOW_SCALE {
+        MAX_WINDOW_SCALE
+    } else {
+        scale
+    };
+    let factor = clamped as u32;
+    (NES_WIDTH as u32 * factor, NES_HEIGHT as u32 * factor)
+}
+
+/// Computes the centered physical [`Viewport`] for Audible's `256 x 240` NES
+/// framebuffer using `kit_viewport::fit_scale`.
+///
+/// Defaults to `AspectMode::SquarePixels` + `ScalingFilter::Integer` (exact 1:1
+/// pixel multiples inside pure black bars). Falls back to aspect-preserving fit
+/// if the window is smaller than `256 x 240` so wgpu viewport bounds are never
+/// exceeded.
+#[must_use]
+pub fn compute_nes_viewport(
+    physical_size: UVec2,
+    aspect: AspectMode,
+    scaling: ScalingFilter,
+) -> Option<Viewport> {
+    if physical_size.x == 0 || physical_size.y == 0 {
+        return None;
+    }
+    let win = Size::new(physical_size.x as f32, physical_size.y as f32);
+    let reference =
+        Size::new(NES_WIDTH as f32, NES_HEIGHT as f32).with_pixel_aspect_x(aspect.pixel_aspect_x());
+    let effective_scaling = match scaling {
+        ScalingFilter::Integer
+            if win.width >= reference.width && win.height >= reference.height =>
+        {
+            Scaling::Integer
+        }
+        _ => Scaling::Fit { min_scale: 0.1 },
+    };
+    let scale = fit_scale(win, reference, effective_scaling);
+    let out_w = (reference.width * scale).round().clamp(1.0, win.width) as u32;
+    let out_h = (reference.height * scale).round().clamp(1.0, win.height) as u32;
+    let x = physical_size.x.saturating_sub(out_w) / 2;
+    let y = physical_size.y.saturating_sub(out_h) / 2;
+    Some(Viewport {
+        physical_position: UVec2::new(x, y),
+        physical_size: UVec2::new(out_w, out_h),
+        ..default()
+    })
+}
+
+/// Bevy ECS resource owning Audible's live [`GameSession`], `256 x 240` software
+/// PPU framebuffer, settings store, and desktop shell overlay state.
+#[derive(Resource)]
+pub struct GameHostState {
+    session: GameSession,
+    framebuffer: FrameBuffer,
+    bindings: KeyBindings,
+    content: Option<Content>,
+    settings_store: Store<AudibleSettings>,
+    frame_dirty: bool,
+    show_help: bool,
+    show_options: bool,
+    options_row: usize,
+    fixed_steps: u64,
+    presented_frames: u64,
+    max_frames: Option<NonZeroU64>,
+    exit_sent: bool,
+}
+
+impl GameHostState {
+    /// Creates a live host state from a loaded league, optional mounted pack
+    /// content, and opened `kit-settings` store.
+    #[must_use]
+    pub fn new(
+        league: LeagueData,
+        content: Option<Content>,
+        condition: StartupCondition,
+        settings_store: Store<AudibleSettings>,
+        max_frames: Option<NonZeroU64>,
+    ) -> Self {
+        let session = GameSession::new(league, condition);
+        let mut framebuffer = FrameBuffer::new();
+        session.render(&mut framebuffer);
+        // Drain any initial boot-only state cleanly without losing startup cues.
+        let _ = session.frame();
+        Self {
+            session,
+            framebuffer,
+            bindings: KeyBindings::default(),
+            content,
+            settings_store,
+            frame_dirty: true,
+            show_help: false,
+            show_options: false,
+            options_row: 0,
+            fixed_steps: 0,
+            presented_frames: 0,
+            max_frames,
+            exit_sent: false,
+        }
+    }
+
+    /// Returns the live [`GameSession`].
+    #[must_use]
+    pub const fn session(&self) -> &GameSession {
+        &self.session
+    }
+
+    /// Returns the mounted pack [`Content`] if loaded from disk.
+    #[must_use]
+    pub fn content(&self) -> Option<&Content> {
+        self.content.as_ref()
+    }
+
+    /// Returns the active persisted [`Settings<AudibleSettings>`].
+    #[must_use]
+    pub fn settings(&self) -> &Settings<AudibleSettings> {
+        self.settings_store.settings()
+    }
+
+    /// Drains queued [`AudioEvent`]s emitted by the 60 Hz simulation.
+    pub fn drain_audio_events(&mut self) -> Vec<AudioEvent> {
+        self.session.drain_audio_events()
+    }
+
+    /// Returns the latest rendered `256 x 240` packed RGB24 pixels.
+    #[must_use]
+    pub fn rgb24(&self) -> &[u8] {
+        self.framebuffer.as_rgb24()
+    }
+
+    /// Flushes dirty settings to disk via `kit-settings`.
+    pub fn flush_settings(&mut self) {
+        let _ = self.settings_store.save_if_dirty();
+    }
+}
+
+/// Handle to the `256 x 240` NES PPU upload texture presented in Bevy.
+#[derive(Resource, Debug, Clone)]
+pub struct NesDisplaySurface {
+    /// Nearest-filtered `Rgba8UnormSrgb` image asset.
+    pub image: Handle<Image>,
+}
+
+#[derive(Component)]
+struct NesCamera;
+
+#[derive(Component)]
+struct ShellOverlayCamera;
+
+#[derive(Component)]
+struct OverlayBackdrop;
+
+#[derive(Component)]
+struct OverlayText;
+
+/// Launches the interactive windowed Bevy 0.20.1 Audible game with live Ricoh
+/// RP2A03 hardware audio, 1:1 integer-scaled `256 x 240` NES presentation, and
+/// `F1`/`F2` desktop shell overlays.
+///
+/// # Errors
+///
+/// Returns an error string if the requested content pack fails to mount or if
+/// display texture allocation fails.
+pub fn run_windowed(config: WindowLaunchConfig) -> Result<(), String> {
+    let pack_paths = if config.packs.is_empty() {
+        discover_default_pack().map(|p| vec![p]).unwrap_or_default()
+    } else {
+        config.packs.clone()
+    };
+
+    let (league, content, title_suffix) = if pack_paths.is_empty() {
+        (
+            LeagueData::minimal_default(),
+            None,
+            "Minimal League".to_owned(),
+        )
+    } else {
+        let loaded = load_pack_stack(&pack_paths)?;
+        let label = loaded.league.pack_name.clone();
+        (loaded.league, Some(loaded.content), label)
+    };
+
+    let settings_store =
+        Store::<AudibleSettings>::open(&config.settings_path, &MigrationContext::default());
+    let gfx = settings_store.settings().game.graphics.clone();
+    let scale = config.scale_override.unwrap_or(gfx.window_scale);
+    let (win_w, win_h) = nes_window_pixel_size(scale);
+    let present_mode = if gfx.vsync {
+        PresentMode::AutoVsync
+    } else {
+        PresentMode::AutoNoVsync
+    };
+    let mode = if gfx.fullscreen {
+        WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+    } else {
+        WindowMode::Windowed
+    };
+
+    let mut app = App::new();
+    let mut plugins = DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title: format!("Audible — {title_suffix} (NES 256x240 / RP2A03)"),
+            resolution: (win_w, win_h).into(),
+            present_mode,
+            mode,
+            ..default()
+        }),
+        ..default()
+    });
+    if config.mute_device || config.max_frames.is_some() {
+        plugins = plugins.disable::<bevy::audio::AudioPlugin>();
+    }
+    app.add_plugins(plugins);
+
+    let host_state = GameHostState::new(
+        league,
+        content,
+        config.condition,
+        settings_store,
+        config.max_frames,
+    );
+    install_game_client(&mut app, host_state);
+    app.run();
+    Ok(())
+}
+
+/// Installs all Bevy resources, 60 Hz simulation systems, `256 x 240` display
+/// presentation, `kit-bevy-shell` overlays, and live RP2A03 audio into `app`.
+pub fn install_game_client(app: &mut App, state: GameHostState) {
+    app.insert_resource(ClearColor(Color::BLACK))
+        .insert_resource(Time::<Fixed>::from_hz(DEFAULT_FIXED_HZ))
+        .insert_resource(state)
+        .add_systems(Startup, (setup_nes_display, setup_shell_overlay))
+        .add_systems(FixedUpdate, step_game_session)
+        .add_systems(
+            Update,
+            (
+                handle_shell_shortcuts,
+                sync_nes_surface,
+                sync_nes_viewport,
+                sync_shell_overlay,
+                window_lifecycle,
+            )
+                .chain(),
+        );
+    if app.is_plugin_added::<bevy::audio::AudioPlugin>() {
+        app.add_plugins(audio::plugin);
+    }
+}
+
+fn setup_nes_display(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut host: ResMut<GameHostState>,
+) {
+    let w = NonZeroU32::new(NES_WIDTH as u32).expect("NES_WIDTH non-zero");
+    let h = NonZeroU32::new(NES_HEIGHT as u32).expect("NES_HEIGHT non-zero");
+    let handle = create_rgb_upload_image(&mut images, w, h).expect("create NES RGB surface");
+    let _ = upload_rgb24_to_rgba8_image(&mut images, &handle, w, h, host.rgb24());
+    host.frame_dirty = false;
+
+    let mut sprite = Sprite::from_image(handle.clone());
+    sprite.alpha_mode = SpriteAlphaMode::Opaque;
+    commands.spawn((sprite, Transform::IDENTITY));
+
+    commands.spawn((
+        NesCamera,
+        Camera2d,
+        Camera {
+            order: 0,
+            clear_color: ClearColorConfig::Custom(Color::BLACK),
+            ..default()
+        },
+        Msaa::Off,
+        Tonemapping::None,
+        DebandDither::Disabled,
+        Projection::Orthographic(OrthographicProjection {
+            scaling_mode: ScalingMode::Fixed {
+                width: NES_WIDTH as f32,
+                height: NES_HEIGHT as f32,
+            },
+            ..OrthographicProjection::default_2d()
+        }),
+    ));
+    commands.insert_resource(NesDisplaySurface { image: handle });
+}
+
+fn setup_shell_overlay(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
+    let pixel_font = PixelFont::load(&mut fonts, &PIXEL_FONT_META);
+    let text_font = pixel_font.text_font(16.0);
+    commands.insert_resource(pixel_font);
+
+    let overlay_cam = commands
+        .spawn((
+            ShellOverlayCamera,
+            Camera2d,
+            Camera {
+                order: 10,
+                clear_color: ClearColorConfig::None,
+                ..default()
+            },
+            RenderLayers::none(),
+            Msaa::Off,
+            Tonemapping::None,
+            DebandDither::Disabled,
+        ))
+        .id();
+
+    commands
+        .spawn((
+            OverlayBackdrop,
+            UiTargetCamera(overlay_cam),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(24.0),
+                top: Val::Px(24.0),
+                padding: UiRect::all(Val::Px(14.0)),
+                border: UiRect::all(Val::Px(2.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.04, 0.06, 0.14, 0.92)),
+            BorderColor::all(Color::srgb(0.95, 0.85, 0.30)),
+            Visibility::Hidden,
+        ))
+        .with_children(|parent| {
+            parent.spawn((
+                OverlayText,
+                Text::new(""),
+                text_font,
+                TextColor(Color::WHITE),
+            ));
+        });
+}
+
+/// Advances [`GameHostState`]'s [`GameSession`] by one 60 Hz frame from Bevy keyboard state.
+pub fn step_game_session(keys: Res<ButtonInput<KeyCode>>, mut host: ResMut<GameHostState>) {
+    if host.show_options {
+        return;
+    }
+    let pad = host.bindings.sample_pad(&keys);
+    host.session.step(pad);
+    host.fixed_steps = host.fixed_steps.wrapping_add(1);
+    host.frame_dirty = true;
+}
+
+fn handle_shell_shortcuts(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut host: ResMut<GameHostState>,
+    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+) {
+    if keys.just_pressed(KeyCode::F1) {
+        host.show_help = !host.show_help;
+        if host.show_help {
+            host.show_options = false;
+        }
+    }
+    if keys.just_pressed(KeyCode::F2) {
+        host.show_options = !host.show_options;
+        if host.show_options {
+            host.show_help = false;
+        } else {
+            host.flush_settings();
+        }
+    }
+    if keys.just_pressed(KeyCode::F4) {
+        host.settings_store.edit(|s| {
+            s.game.audio.output_filter = s.game.audio.output_filter.next();
+        });
+        host.flush_settings();
+    }
+    if keys.just_pressed(KeyCode::F11)
+        && let Ok(mut win) = windows.single_mut()
+    {
+        let next_full = !matches!(win.mode, WindowMode::BorderlessFullscreen(_));
+        win.mode = if next_full {
+            WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+        } else {
+            WindowMode::Windowed
+        };
+        host.settings_store.edit(|s| {
+            s.game.graphics.fullscreen = next_full;
+        });
+    }
+
+    if !host.show_options {
+        return;
+    }
+
+    const OPTION_ROWS: usize = 7;
+    if keys.just_pressed(KeyCode::Escape) {
+        host.show_options = false;
+        host.flush_settings();
+        return;
+    }
+    if keys.just_pressed(KeyCode::ArrowUp) {
+        host.options_row = (host.options_row + OPTION_ROWS - 1) % OPTION_ROWS;
+    } else if keys.just_pressed(KeyCode::ArrowDown) {
+        host.options_row = (host.options_row + 1) % OPTION_ROWS;
+    } else if keys.just_pressed(KeyCode::ArrowLeft)
+        || keys.just_pressed(KeyCode::ArrowRight)
+        || keys.just_pressed(KeyCode::Enter)
+        || keys.just_pressed(KeyCode::KeyX)
+    {
+        let dec = keys.just_pressed(KeyCode::ArrowLeft);
+        let row = host.options_row;
+        host.settings_store.edit(|s| match row {
+            0 => s.game.graphics.aspect_mode = s.game.graphics.aspect_mode.next(),
+            1 => s.game.graphics.scaling = s.game.graphics.scaling.next(),
+            2 => s.game.audio.source = s.game.audio.source.next(),
+            3 => s.game.audio.output_filter = s.game.audio.output_filter.next(),
+            4 => {
+                s.game.audio.master_volume = adjust_pct(s.game.audio.master_volume, dec);
+            }
+            5 => {
+                s.game.audio.music_volume = adjust_pct(s.game.audio.music_volume, dec);
+            }
+            6 => {
+                s.game.audio.sfx_volume = adjust_pct(s.game.audio.sfx_volume, dec);
+            }
+            _ => {}
+        });
+    }
+}
+
+const fn adjust_pct(val: u8, dec: bool) -> u8 {
+    if dec {
+        val.saturating_sub(10)
+    } else {
+        let next = val.saturating_add(10);
+        if next > 100 { 100 } else { next }
+    }
+}
+
+fn sync_nes_surface(
+    mut host: ResMut<GameHostState>,
+    surface: Option<Res<NesDisplaySurface>>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    if !host.frame_dirty {
+        return;
+    }
+    let Some(surface) = surface else {
+        return;
+    };
+    let host_ref = &mut *host;
+    host_ref.session.render(&mut host_ref.framebuffer);
+    let w = NonZeroU32::new(NES_WIDTH as u32).expect("NES_WIDTH non-zero");
+    let h = NonZeroU32::new(NES_HEIGHT as u32).expect("NES_HEIGHT non-zero");
+    let _ = upload_rgb24_to_rgba8_image(
+        &mut images,
+        &surface.image,
+        w,
+        h,
+        host_ref.framebuffer.as_rgb24(),
+    );
+    host_ref.frame_dirty = false;
+}
+
+fn sync_nes_viewport(
+    host: Res<GameHostState>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut cameras: Query<&mut Camera, With<NesCamera>>,
+) {
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let Ok(mut camera) = cameras.single_mut() else {
+        return;
+    };
+    let gfx = &host.settings().game.graphics;
+    let next = compute_nes_viewport(
+        window.resolution.physical_size(),
+        gfx.aspect_mode,
+        gfx.scaling,
+    );
+    let same = match (camera.viewport.as_ref(), next.as_ref()) {
+        (None, None) => true,
+        (Some(a), Some(b)) => {
+            a.physical_position == b.physical_position && a.physical_size == b.physical_size
+        }
+        _ => false,
+    };
+    if !same {
+        camera.viewport = next;
+    }
+}
+
+fn sync_shell_overlay(
+    host: Res<GameHostState>,
+    mut backdrop: Query<&mut Visibility, With<OverlayBackdrop>>,
+    mut texts: Query<&mut Text, With<OverlayText>>,
+) {
+    let Ok(mut vis) = backdrop.single_mut() else {
+        return;
+    };
+    let Ok(mut text) = texts.single_mut() else {
+        return;
+    };
+
+    if host.show_help {
+        *vis = Visibility::Visible;
+        text.0 = [
+            "AUDIBLE CONTROLS (F1 TO CLOSE)",
+            "",
+            "ARROWS     : D-PAD (MENU / RUN / PLAY)",
+            "X          : A BUTTON (SELECT / HIKE / PASS / BURST)",
+            "Z          : B BUTTON (BACK / TARGET / DIVE / SWITCH)",
+            "ENTER      : START (CONFIRM / PAUSE)",
+            "R-SHIFT    : SELECT (SIM WEEK IN SEASON)",
+            "",
+            "F2         : VIDEO & RP2A03 AUDIO OPTIONS",
+            "F4         : CYCLE RP2A03 ANALOG FILTER",
+            "F11        : FULLSCREEN    CTRL+Q: QUIT",
+        ]
+        .join("\n");
+    } else if host.show_options {
+        *vis = Visibility::Visible;
+        let s = &host.settings().game;
+        let rows = [
+            format!("ASPECT RATIO : {}", s.graphics.aspect_mode.label()),
+            format!("SCALING      : {}", s.graphics.scaling.label()),
+            format!("AUDIO SOURCE : {}", s.audio.source.label()),
+            format!("RP2A03 FILTER: {}", s.audio.output_filter.label()),
+            format!("MASTER VOL   : {}%", s.audio.master_volume),
+            format!("MUSIC VOL    : {}%", s.audio.music_volume),
+            format!("SFX VOL      : {}%", s.audio.sfx_volume),
+        ];
+        let mut lines = vec![
+            "AUDIBLE OPTIONS (F2/ESC TO SAVE & CLOSE)".to_owned(),
+            String::new(),
+        ];
+        for (i, line) in rows.into_iter().enumerate() {
+            let marker = if i == host.options_row { "> " } else { "  " };
+            lines.push(format!("{marker}{line}"));
+        }
+        lines.push(String::new());
+        lines.push("UP/DOWN: ROW   LEFT/RIGHT: CHANGE".to_owned());
+        text.0 = lines.join("\n");
+    } else {
+        *vis = Visibility::Hidden;
+    }
+}
+
+fn window_lifecycle(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut host: ResMut<GameHostState>,
+    mut app_exit: MessageWriter<AppExit>,
+) {
+    if host.exit_sent {
+        return;
+    }
+    host.presented_frames = host.presented_frames.saturating_add(1);
+    let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    let alt = keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight);
+    let quit_shortcut =
+        (ctrl && keys.just_pressed(KeyCode::KeyQ)) || (alt && keys.just_pressed(KeyCode::F4));
+    let hit_cap = host
+        .max_frames
+        .is_some_and(|cap| host.presented_frames >= cap.get());
+    if quit_shortcut || hit_cap {
+        host.flush_settings();
+        host.exit_sent = true;
+        app_exit.write(AppExit::Success);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_viewport_is_exact_1_to_1_integer_multiple_of_256x240() {
+        let vp = compute_nes_viewport(
+            UVec2::new(768, 720),
+            AspectMode::SquarePixels,
+            ScalingFilter::Integer,
+        )
+        .expect("viewport");
+        assert_eq!(vp.physical_position, UVec2::new(0, 0));
+        assert_eq!(vp.physical_size, UVec2::new(768, 720));
+
+        // 1280x720 centers 768x720 cleanly with pure black pillarboxes.
+        let hd = compute_nes_viewport(
+            UVec2::new(1280, 720),
+            AspectMode::SquarePixels,
+            ScalingFilter::Integer,
+        )
+        .expect("viewport");
+        assert_eq!(hd.physical_size, UVec2::new(768, 720));
+        assert_eq!(hd.physical_position, UVec2::new(256, 0));
+    }
+
+    #[test]
+    fn ntsc_crt_preset_applies_8_7_pixel_aspect_ratio() {
+        let crt = compute_nes_viewport(
+            UVec2::new(1280, 720),
+            AspectMode::NtscCrt,
+            ScalingFilter::Integer,
+        )
+        .expect("viewport");
+        assert_eq!(crt.physical_size.y, 720);
+        // 256 * (8/7) * 3 = 877.71 -> 878
+        assert_eq!(crt.physical_size.x, 878);
+    }
+}

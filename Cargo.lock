@@ -237,7 +237,7 @@ version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -248,7 +248,7 @@ checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -423,15 +423,35 @@ dependencies = [
 ]
 
 [[package]]
-name = "audible-client"
+name = "audible-audio"
 version = "0.1.0"
 dependencies = [
  "audible-core",
+ "audible-schema",
+ "kit-audio",
+ "kit-pack",
+ "rp2a03",
+ "tempfile",
+]
+
+[[package]]
+name = "audible-client"
+version = "0.1.0"
+dependencies = [
+ "audible-audio",
+ "audible-core",
+ "audible-schema",
  "audible-verify",
  "bevy",
+ "clap",
  "kit-bevy-host",
+ "kit-bevy-shell",
+ "kit-diag",
  "kit-io",
  "kit-oracle",
+ "kit-pack",
+ "kit-settings",
+ "kit-viewport",
  "tempfile",
 ]
 
@@ -460,6 +480,7 @@ dependencies = [
  "kit-pack",
  "kit-settings",
  "png",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",
@@ -1124,6 +1145,7 @@ dependencies = [
  "bevy_anti_alias",
  "bevy_app",
  "bevy_asset",
+ "bevy_audio",
  "bevy_camera",
  "bevy_clipboard",
  "bevy_color",
@@ -1405,7 +1427,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-time",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -2202,6 +2224,46 @@ name = "cfg_aliases"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
+
+[[package]]
+name = "clap"
+version = "4.6.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "50066ca966813ca8957ee15361752f19424a8ff620dbe9c8993d9f99d99b04b3"
+dependencies = [
+ "clap_builder",
+ "clap_derive",
+]
+
+[[package]]
+name = "clap_builder"
+version = "4.6.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0ed97c96ef4efb3cc84e09fa388df4463e7cc3224ec38d7b1d9e45749333590"
+dependencies = [
+ "anstream",
+ "anstyle",
+ "clap_lex",
+ "strsim",
+]
+
+[[package]]
+name = "clap_derive"
+version = "4.6.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b4c174f11f949b9ca8c60580925e282b9cbd5454750e506f08648b2038080cd7"
+dependencies = [
+ "heck",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "clap_lex"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "clipboard-win"
@@ -3162,6 +3224,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "hound"
+version = "3.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "62adaabb884c94955b19907d60019f4e145d091c75345379e70d1ee696f7854f"
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3550,9 +3618,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
+name = "kit-audio"
+version = "0.4.0"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=e2f954bc3f8e38ba30759bd7adb26f4e933db169#e2f954bc3f8e38ba30759bd7adb26f4e933db169"
+dependencies = [
+ "hound",
+ "rodio",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "kit-bevy-host"
 version = "0.4.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=e809a6ab1adb0bf12eeac493057aa201d3342ab5#e809a6ab1adb0bf12eeac493057aa201d3342ab5"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=e2f954bc3f8e38ba30759bd7adb26f4e933db169#e2f954bc3f8e38ba30759bd7adb26f4e933db169"
 dependencies = [
  "bevy",
  "serde",
@@ -3560,9 +3638,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kit-bevy-shell"
+version = "0.4.0"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=e2f954bc3f8e38ba30759bd7adb26f4e933db169#e2f954bc3f8e38ba30759bd7adb26f4e933db169"
+dependencies = [
+ "bevy",
+]
+
+[[package]]
 name = "kit-diag"
 version = "0.4.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=e809a6ab1adb0bf12eeac493057aa201d3342ab5#e809a6ab1adb0bf12eeac493057aa201d3342ab5"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=e2f954bc3f8e38ba30759bd7adb26f4e933db169#e2f954bc3f8e38ba30759bd7adb26f4e933db169"
 dependencies = [
  "serde",
  "serde_json",
@@ -3571,7 +3657,7 @@ dependencies = [
 [[package]]
 name = "kit-io"
 version = "0.4.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=e809a6ab1adb0bf12eeac493057aa201d3342ab5#e809a6ab1adb0bf12eeac493057aa201d3342ab5"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=e2f954bc3f8e38ba30759bd7adb26f4e933db169#e2f954bc3f8e38ba30759bd7adb26f4e933db169"
 dependencies = [
  "rustix 1.1.6",
 ]
@@ -3579,7 +3665,7 @@ dependencies = [
 [[package]]
 name = "kit-oracle"
 version = "0.4.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=e809a6ab1adb0bf12eeac493057aa201d3342ab5#e809a6ab1adb0bf12eeac493057aa201d3342ab5"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=e2f954bc3f8e38ba30759bd7adb26f4e933db169#e2f954bc3f8e38ba30759bd7adb26f4e933db169"
 dependencies = [
  "schemars",
  "serde",
@@ -3589,7 +3675,7 @@ dependencies = [
 [[package]]
 name = "kit-pack"
 version = "0.4.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=e809a6ab1adb0bf12eeac493057aa201d3342ab5#e809a6ab1adb0bf12eeac493057aa201d3342ab5"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=e2f954bc3f8e38ba30759bd7adb26f4e933db169#e2f954bc3f8e38ba30759bd7adb26f4e933db169"
 dependencies = [
  "kit-diag",
  "semver",
@@ -3600,13 +3686,18 @@ dependencies = [
 [[package]]
 name = "kit-settings"
 version = "0.4.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=e809a6ab1adb0bf12eeac493057aa201d3342ab5#e809a6ab1adb0bf12eeac493057aa201d3342ab5"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=e2f954bc3f8e38ba30759bd7adb26f4e933db169#e2f954bc3f8e38ba30759bd7adb26f4e933db169"
 dependencies = [
  "kit-diag",
  "kit-pack",
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "kit-viewport"
+version = "0.4.0"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=e2f954bc3f8e38ba30759bd7adb26f4e933db169#e2f954bc3f8e38ba30759bd7adb26f4e933db169"
 
 [[package]]
 name = "lalrpop-util"
@@ -3622,6 +3713,17 @@ name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
+
+[[package]]
+name = "lewton"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "777b48df9aaab155475a83a7df3070395ea1ac6902f5cd062b8f2b028075c030"
+dependencies = [
+ "byteorder",
+ "ogg",
+ "tinyvec",
+]
 
 [[package]]
 name = "lexical"
@@ -4493,6 +4595,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ogg"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6951b4e8bf21c8193da321bcce9c9dd2e13c858fe078bf9054a288b419ae5d6e"
+dependencies = [
+ "byteorder",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4530,7 +4641,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -4983,6 +5094,8 @@ checksum = "d0a536bb79db59098ef71a4dd4246c02eb87b316deceb1b68e0cde7167ec01eb"
 dependencies = [
  "cpal",
  "dasp_sample",
+ "hound",
+ "lewton",
  "num-rational",
  "thiserror 2.0.21",
  "tracing",
@@ -5000,6 +5113,12 @@ dependencies = [
  "typeid",
  "unicode-ident",
 ]
+
+[[package]]
+name = "rp2a03"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "162d164166f0b8c7fdffb9f1033f1e1d7eec91f8c151bac7b5b566d539a52580"
 
 [[package]]
 name = "rustc-hash"
@@ -5360,6 +5479,12 @@ name = "strict-num"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6637bab7722d379c8b41ba849228d680cc12d0a45ba1fa2b48f2a30577a06731"
+
+[[package]]
+name = "strsim"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "strum"

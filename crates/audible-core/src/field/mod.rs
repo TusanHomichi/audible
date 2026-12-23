@@ -1,0 +1,990 @@
+//! Deterministic 60 Hz 11-on-11 NES football match simulation and `256 x 240`
+//! field / playbook / scoreboard rendering.
+//!
+//! Coordinates use real football yards:
+//! - Horizontal `x`: `0.0..=120.0` (`0..10` left endzone, `10..110` 100-yard field,
+//!   `110..120` right endzone).
+//! - Vertical `y`: `0.0..=53.3` (sideline to sideline; center hash `26.65`).
+//!
+//! Away offense drives left-to-right (`+x`, scoring at `x >= 110.0`); Home
+//! offense drives right-to-left (`-x`, scoring at `x <= 10.0`).
+
+use self::physics::next_rng;
+use crate::audio::{AudioEvent, MusicTrack, SfxCue};
+use crate::league::{KitPalette, LeagueData, PlayMenuEntry, TeamData};
+use crate::pad::Pad;
+mod physics;
+mod play;
+mod render;
+
+/// Playing field width in yards (10 yd left endzone + 100 yd field + 10 yd right endzone).
+pub const FIELD_LEN_YDS: f32 = 120.0;
+/// Field sideline-to-sideline width in yards.
+pub const FIELD_WID_YDS: f32 = 53.3;
+/// Left goal line (`10.0` yards from left endline).
+pub const LEFT_GOAL_X: f32 = 10.0;
+/// Right goal line (`110.0` yards from left endline).
+pub const RIGHT_GOAL_X: f32 = 110.0;
+
+/// Horizontal pixels per yard on the scrolling NES field (`8.0 px/yd` = 40 px per 5 yds, matching the 1:1 oracle).
+const PX_PER_YARD_X: f32 = 8.0;
+/// Top pixel row of the green turf below the 32px HUD + 16px stadium crowd strip.
+const FIELD_TOP_PX: i32 = 48;
+/// Height of the playable turf band in pixels (`48..224` -> `176 px`, with `224..240` black border).
+const FIELD_HEIGHT_PX: i32 = 176;
+
+/// Which side of the matchup holds possession or user control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TeamSide {
+    /// Visiting team (drives left-to-right toward `x = 110`).
+    Away,
+    /// Home team (drives right-to-left toward `x = 10`).
+    Home,
+}
+
+impl TeamSide {
+    /// Returns the opposing side.
+    #[must_use]
+    pub const fn other(self) -> Self {
+        match self {
+            Self::Away => Self::Home,
+            Self::Home => Self::Away,
+        }
+    }
+
+    /// Forward direction along the field (`+1.0` for Away, `-1.0` for Home).
+    #[must_use]
+    pub const fn dir(self) -> f32 {
+        match self {
+            Self::Away => 1.0,
+            Self::Home => -1.0,
+        }
+    }
+}
+
+/// Who controls the match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ControlMode {
+    /// Player 1 controls the Away team against CPU Home.
+    PlayerAway,
+    /// Player 1 controls the Home team against CPU Away.
+    PlayerHome,
+    /// CPU vs CPU exhibition / watch mode.
+    CpuVsCpu,
+}
+
+impl ControlMode {
+    /// Cycles to the next control mode on the matchup screen.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::PlayerAway => Self::PlayerHome,
+            Self::PlayerHome => Self::CpuVsCpu,
+            Self::CpuVsCpu => Self::PlayerAway,
+        }
+    }
+
+    /// Short display label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::PlayerAway => "P1:AWAY VS CPU",
+            Self::PlayerHome => "P1:HOME VS CPU",
+            Self::CpuVsCpu => "COM VS COM",
+        }
+    }
+
+    /// Returns whether Player 1 controls `side`.
+    #[must_use]
+    pub const fn is_human(self, side: TeamSide) -> bool {
+        matches!(
+            (self, side),
+            (Self::PlayerAway, TeamSide::Away) | (Self::PlayerHome, TeamSide::Home)
+        )
+    }
+}
+
+/// Per-team box score statistics accumulated during a match.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TeamStats {
+    /// Total score.
+    pub score: u16,
+    /// Quarter-by-quarter points (`Q1..Q4`, index 4 = OT).
+    pub quarter_points: [u16; 5],
+    /// Net rushing yards.
+    pub rush_yards: i32,
+    /// Net passing yards.
+    pub pass_yards: i32,
+    /// First downs earned.
+    pub first_downs: u16,
+    /// Turnovers committed (interceptions + lost fumbles).
+    pub turnovers: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ActorRole {
+    Qb,
+    Rb1,
+    Rb2,
+    Wr1,
+    Wr2,
+    Te,
+    Ol,
+    Dl,
+    Lb,
+    Db,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct FieldActor {
+    side: TeamSide,
+    roster_slot: usize,
+    role: ActorRole,
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    max_speed: f32,
+    power: u8,
+    hit_power: u8,
+    skill: u8,
+    facing_right: bool,
+    anim_tick: u8,
+    dive_timer: u8,
+    stun_timer: u8,
+    route_kind: u8,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct BallState {
+    x: f32,
+    y: f32,
+    z: f32,
+    vx: f32,
+    vy: f32,
+    vz: f32,
+    carrier: Option<usize>,
+    in_flight: bool,
+    target_actor: Option<usize>,
+    is_kick: bool,
+}
+
+/// Next phase scheduled once a [`MatchPhase::Banner`] expires.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PostBannerAction {
+    /// Return to playbook selection.
+    PlayCall,
+    /// Proceed to kickoff meter.
+    Kickoff {
+        /// Side kicking off.
+        kicking_side: TeamSide,
+    },
+    /// Attempt extra point kick after touchdown.
+    ExtraPoint {
+        /// Side attempting the PAT.
+        offense: TeamSide,
+    },
+    /// Begin second half with kickoff.
+    HalftimeThenKickoff {
+        /// Side kicking off the second half.
+        kicking_side: TeamSide,
+    },
+    /// Display final box score.
+    FinalScore,
+}
+
+/// High-level phase of an active football match.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MatchPhase {
+    /// Opening coin toss banner.
+    CoinToss {
+        /// Remaining frames before kickoff.
+        timer: u16,
+    },
+    /// Oscillating kickoff power meter.
+    KickoffMeter {
+        /// Which side kicks off.
+        kicking_side: TeamSide,
+        /// Power bar position (`0..=100`).
+        meter: u8,
+        /// Direction (`true` = rising).
+        rising: bool,
+        /// Auto-kick timer for CPU.
+        cpu_timer: u8,
+    },
+    /// Ball in flight on kickoff before live return.
+    KickoffReturn {
+        /// Receiving team returning the kick.
+        offense: TeamSide,
+        /// Play frame counter.
+        ticks: u16,
+    },
+    /// 2x4 classic playbook selection screen (4 Run + 4 Pass + Special Teams).
+    PlayCall {
+        /// Team on offense.
+        offense: TeamSide,
+        /// Highlighted slot (`0..=9`: `0..=3` Run, `4..=7` Pass, `8` Punt, `9` Field Goal).
+        cursor: u8,
+        /// CPU auto-selection countdown when offense is CPU-controlled.
+        cpu_timer: u8,
+        /// Selected defensive counter (`0..=7`).
+        defense_call: u8,
+    },
+    /// All 22 players lined up at LOS waiting for the snap (`A` to hike).
+    PreSnap {
+        /// Team on offense.
+        offense: TeamSide,
+        /// Playbook slot (`0..=7`).
+        play_slot: u8,
+        /// Whether the defense guessed the exact play.
+        play_guessed: bool,
+        /// Pre-snap frame counter.
+        ticks: u16,
+    },
+    /// Live 11-on-11 play execution.
+    LivePlay {
+        /// Team on offense.
+        offense: TeamSide,
+        /// Playbook slot (`0..=7`).
+        play_slot: u8,
+        /// Whether this is a pass play.
+        is_pass: bool,
+        /// Whether defense guessed the exact play.
+        play_guessed: bool,
+        /// Frame counter since snap.
+        ticks: u16,
+        /// Whether a forward pass has already been thrown.
+        pass_thrown: bool,
+        /// Whether a forward pass was caught.
+        pass_caught: bool,
+    },
+    /// Field goal / extra point / punt meter.
+    KickMeter {
+        /// Team kicking.
+        offense: TeamSide,
+        /// `true` for Field Goal / Extra Point, `false` for Punt.
+        is_fg: bool,
+        /// `true` for 1-point Extra Point after Touchdown.
+        is_pat: bool,
+        /// Oscillating meter (`0..=100`, `50` = dead center).
+        meter: u8,
+        /// Direction (`true` = rising).
+        rising: bool,
+        /// CPU kick countdown.
+        cpu_timer: u8,
+    },
+    /// Ball sailing toward uprights or downfield on Punt / FG / PAT.
+    KickFlight {
+        /// Team kicking.
+        offense: TeamSide,
+        /// `true` for FG/PAT, `false` for Punt.
+        is_fg: bool,
+        /// `true` for PAT.
+        is_pat: bool,
+        /// Whether a FG/PAT kick will be good.
+        good: bool,
+        /// Remaining flight frames.
+        timer: u16,
+    },
+    /// Play outcome / touchdown / turnover / halftime banner.
+    Banner {
+        /// Primary headline (e.g. `"TOUCHDOWN!"`).
+        title: String,
+        /// Secondary detail line (e.g. `"GAIN OF 14 YDS"`).
+        detail: String,
+        /// Remaining display frames.
+        timer: u16,
+        /// Next phase after the banner expires.
+        next: PostBannerAction,
+    },
+    /// Match finished; shows final box score.
+    FinalScore,
+}
+
+/// Complete deterministic 60 Hz football match state.
+#[derive(Debug, Clone)]
+pub struct MatchState {
+    /// Visiting team snapshot.
+    pub away: TeamData,
+    /// Home team snapshot.
+    pub home: TeamData,
+    /// Visiting team's 8 playbook entries.
+    pub away_plays: [PlayMenuEntry; 8],
+    /// Home team's 8 playbook entries.
+    pub home_plays: [PlayMenuEntry; 8],
+    /// Player control mode.
+    pub control: ControlMode,
+    /// Current quarter (`1..=4`, `5` = OT).
+    pub quarter: u8,
+    /// Remaining quarter clock in seconds.
+    pub clock_seconds: u16,
+    /// Sub-second frame accumulator (`0..clock_rate`).
+    clock_subticks: u8,
+    /// Frames per game-clock second (from [`LeagueData::clock_rate`], e.g. `16`).
+    clock_rate: u8,
+    /// Quarter duration in seconds.
+    quarter_duration: u16,
+    /// Team currently on offense.
+    pub possession: TeamSide,
+    /// Side that kicked off the 1st half (receives 2nd half kickoff).
+    first_half_kicker: TeamSide,
+    /// Current down (`1..=4`).
+    pub down: u8,
+    /// Line of scrimmage in field yards (`10.0..=110.0`).
+    pub los_x: f32,
+    /// First down line in field yards (`10.0..=110.0`).
+    pub first_down_x: f32,
+    /// Away team statistics.
+    pub away_stats: TeamStats,
+    /// Home team statistics.
+    pub home_stats: TeamStats,
+    /// Active match phase.
+    pub phase: MatchPhase,
+    /// Pause toggle (`Start` during gameplay).
+    pub paused: bool,
+    /// Camera left-edge in field yards (`0.0..=FIELD_LEN_YDS - visible`).
+    camera_x: f32,
+    /// All 22 on-field actors (indices `0..11` offense, `11..22` defense).
+    actors: Vec<FieldActor>,
+    /// Football position and flight physics.
+    ball: BallState,
+    /// Index into `actors` of the user-controlled player.
+    user_actor: usize,
+    /// Index into `actors` of the currently selected pass receiver (`1..=5`).
+    pass_target: usize,
+    /// Deterministic PRNG state.
+    rng: u64,
+    /// Previous held pad for edge detection inside the match.
+    prev_pad: Pad,
+    /// Monotonic match frame counter.
+    frame: u64,
+}
+
+impl MatchState {
+    /// Creates a new football match from `league` between `away` and `home`.
+    #[must_use]
+    pub fn new(
+        league: &LeagueData,
+        away: TeamData,
+        home: TeamData,
+        control: ControlMode,
+        seed: u64,
+    ) -> Self {
+        let away_id = usize::from(away.id);
+        let home_id = usize::from(home.id);
+        let away_plays = core::array::from_fn(|s| league.team_play(away_id, s));
+        let home_plays = core::array::from_fn(|s| league.team_play(home_id, s));
+        let mut rng = seed ^ 0xA0D1_B1E0_2026_0001;
+        let first_kicker = if next_rng(&mut rng).is_multiple_of(2) {
+            TeamSide::Home
+        } else {
+            TeamSide::Away
+        };
+        let mut m = Self {
+            away,
+            home,
+            away_plays,
+            home_plays,
+            control,
+            quarter: 1,
+            clock_seconds: league.quarter_seconds.max(60),
+            clock_subticks: 0,
+            clock_rate: league.clock_rate.max(1),
+            quarter_duration: league.quarter_seconds.max(60),
+            possession: first_kicker.other(),
+            first_half_kicker: first_kicker,
+            down: 1,
+            los_x: 35.0,
+            first_down_x: 45.0,
+            away_stats: TeamStats::default(),
+            home_stats: TeamStats::default(),
+            phase: MatchPhase::CoinToss { timer: 90 },
+            paused: false,
+            camera_x: 38.0,
+            actors: Vec::with_capacity(22),
+            ball: BallState {
+                x: 60.0,
+                y: FIELD_WID_YDS * 0.5,
+                z: 0.0,
+                vx: 0.0,
+                vy: 0.0,
+                vz: 0.0,
+                carrier: None,
+                in_flight: false,
+                target_actor: None,
+                is_kick: false,
+            },
+            user_actor: 0,
+            pass_target: 3,
+            rng,
+            prev_pad: Pad::EMPTY,
+            frame: 0,
+        };
+        m.spawn_kickoff_formation(first_kicker);
+        m
+    }
+
+    /// Returns whether the match has reached [`MatchPhase::FinalScore`].
+    #[must_use]
+    pub const fn is_finished(&self) -> bool {
+        matches!(self.phase, MatchPhase::FinalScore)
+    }
+
+    /// Returns `(away_score, home_score)`.
+    #[must_use]
+    pub const fn scores(&self) -> (u16, u16) {
+        (self.away_stats.score, self.home_stats.score)
+    }
+
+    /// Returns the team data for `side`.
+    #[must_use]
+    pub const fn team(&self, side: TeamSide) -> &TeamData {
+        match side {
+            TeamSide::Away => &self.away,
+            TeamSide::Home => &self.home,
+        }
+    }
+
+    pub(super) fn stats_mut(&mut self, side: TeamSide) -> &mut TeamStats {
+        match side {
+            TeamSide::Away => &mut self.away_stats,
+            TeamSide::Home => &mut self.home_stats,
+        }
+    }
+
+    pub(super) fn kit(&self, side: TeamSide) -> KitPalette {
+        match side {
+            TeamSide::Away => self.away.uniform.away,
+            TeamSide::Home => self.home.uniform.home,
+        }
+    }
+
+    pub(super) fn play_for(&self, side: TeamSide, slot: u8) -> &PlayMenuEntry {
+        let idx = usize::from(slot % 8);
+        match side {
+            TeamSide::Away => &self.away_plays[idx],
+            TeamSide::Home => &self.home_plays[idx],
+        }
+    }
+
+    /// Advances the match by one 60 Hz frame, appending any triggered audio cues.
+    pub fn step(&mut self, pad: Pad, audio: &mut Vec<AudioEvent>) {
+        let pressed = pad & !self.prev_pad;
+        self.prev_pad = pad;
+        self.frame = self.frame.wrapping_add(1);
+
+        if matches!(self.phase, MatchPhase::FinalScore) {
+            return;
+        }
+        if pressed.contains(Pad::START)
+            && !matches!(
+                self.phase,
+                MatchPhase::CoinToss { .. } | MatchPhase::Banner { .. }
+            )
+        {
+            self.paused = !self.paused;
+            audio.push(AudioEvent::PlaySfx(SfxCue::CursorMove));
+            return;
+        }
+        if self.paused {
+            return;
+        }
+
+        let phase = self.phase.clone();
+        match phase {
+            MatchPhase::CoinToss { timer } => {
+                if timer == 90 {
+                    audio.push(AudioEvent::PlayMusic(MusicTrack::Menu));
+                }
+                if timer <= 1 || pressed.intersects(Pad::A | Pad::START) {
+                    let kicking_side = self.first_half_kicker;
+                    self.start_kickoff_meter(kicking_side, audio);
+                } else {
+                    self.phase = MatchPhase::CoinToss { timer: timer - 1 };
+                }
+            }
+            MatchPhase::KickoffMeter {
+                kicking_side,
+                mut meter,
+                mut rising,
+                mut cpu_timer,
+            } => {
+                if rising {
+                    meter = meter.saturating_add(4);
+                    if meter >= 100 {
+                        meter = 100;
+                        rising = false;
+                    }
+                } else {
+                    meter = meter.saturating_sub(4);
+                    if meter == 0 {
+                        rising = true;
+                    }
+                }
+                let human_kick = self.control.is_human(kicking_side) && pressed.contains(Pad::A);
+                let cpu_kick = !self.control.is_human(kicking_side) && cpu_timer == 0;
+                cpu_timer = cpu_timer.saturating_sub(1);
+                if human_kick || cpu_kick {
+                    self.launch_kickoff(kicking_side, meter, audio);
+                } else {
+                    self.phase = MatchPhase::KickoffMeter {
+                        kicking_side,
+                        meter,
+                        rising,
+                        cpu_timer,
+                    };
+                }
+            }
+            MatchPhase::KickoffReturn { offense, ticks } => {
+                self.step_kickoff_return(offense, ticks, pad, pressed, audio);
+            }
+            MatchPhase::PlayCall {
+                offense,
+                mut cursor,
+                mut cpu_timer,
+                defense_call,
+            } => {
+                if self.control.is_human(offense) {
+                    // Direct play-call shortcut: hold D-pad direction + press A (Run 0..3) or B (Pass 4..7)!
+                    let direct_dir = if pad.contains(Pad::LEFT) {
+                        Some(0u8)
+                    } else if pad.contains(Pad::UP) {
+                        Some(1u8)
+                    } else if pad.contains(Pad::RIGHT) {
+                        Some(2u8)
+                    } else if pad.contains(Pad::DOWN) {
+                        Some(3u8)
+                    } else {
+                        None
+                    };
+                    if let Some(col) = direct_dir
+                        && pressed.intersects(Pad::A | Pad::B)
+                    {
+                        let chosen = if pressed.contains(Pad::B) {
+                            4 + col
+                        } else {
+                            col
+                        };
+                        audio.push(AudioEvent::PlaySfx(SfxCue::Confirm));
+                        self.confirm_play_call(offense, chosen, defense_call, audio);
+                        return;
+                    }
+                    if pressed.contains(Pad::SELECT) {
+                        cursor = if cursor == 8 { 9 } else { 8 };
+                        audio.push(AudioEvent::PlaySfx(SfxCue::CursorMove));
+                    }
+                    let prev = cursor;
+                    if pressed.contains(Pad::LEFT) {
+                        cursor = match cursor {
+                            0..=3 => (cursor + 3) % 4,
+                            4..=7 => 4 + (cursor - 4 + 3) % 4,
+                            8 => 9,
+                            _ => 8,
+                        };
+                    } else if pressed.contains(Pad::RIGHT) {
+                        cursor = match cursor {
+                            0..=3 => (cursor + 1) % 4,
+                            4..=7 => 4 + (cursor - 4 + 1) % 4,
+                            8 => 9,
+                            _ => 8,
+                        };
+                    } else if pressed.contains(Pad::UP) {
+                        cursor = match cursor {
+                            0..=3 => 8 + (cursor / 2).min(1),
+                            4..=7 => cursor - 4,
+                            8 => 4,
+                            _ => 6,
+                        };
+                    } else if pressed.contains(Pad::DOWN) {
+                        cursor = match cursor {
+                            0..=3 => cursor + 4,
+                            4..=7 => 8 + ((cursor - 4) / 2).min(1),
+                            8 => 0,
+                            _ => 2,
+                        };
+                    }
+                    if cursor != prev {
+                        audio.push(AudioEvent::PlaySfx(SfxCue::CursorMove));
+                    }
+                    if pressed.contains(Pad::A) {
+                        audio.push(AudioEvent::PlaySfx(SfxCue::Confirm));
+                        self.confirm_play_call(offense, cursor, defense_call, audio);
+                    } else {
+                        self.phase = MatchPhase::PlayCall {
+                            offense,
+                            cursor,
+                            cpu_timer,
+                            defense_call,
+                        };
+                    }
+                } else {
+                    // User may pick defensive counter (`0..=7`) while CPU chooses offense.
+                    let mut def = defense_call;
+                    if self.control.is_human(offense.other()) {
+                        if pressed.contains(Pad::LEFT) {
+                            def = (def + 7) % 8;
+                            audio.push(AudioEvent::PlaySfx(SfxCue::CursorMove));
+                        } else if pressed.contains(Pad::RIGHT) {
+                            def = (def + 1) % 8;
+                            audio.push(AudioEvent::PlaySfx(SfxCue::CursorMove));
+                        } else if pressed.intersects(Pad::UP | Pad::DOWN) {
+                            def = (def + 4) % 8;
+                            audio.push(AudioEvent::PlaySfx(SfxCue::CursorMove));
+                        }
+                    }
+                    if cpu_timer == 0
+                        || (self.control.is_human(offense.other()) && pressed.contains(Pad::A))
+                    {
+                        let cpu_choice = self.choose_cpu_offense_slot(offense);
+                        audio.push(AudioEvent::PlaySfx(SfxCue::Confirm));
+                        self.confirm_play_call(offense, cpu_choice, def, audio);
+                    } else {
+                        cpu_timer -= 1;
+                        self.phase = MatchPhase::PlayCall {
+                            offense,
+                            cursor,
+                            cpu_timer,
+                            defense_call: def,
+                        };
+                    }
+                }
+            }
+            MatchPhase::PreSnap {
+                offense,
+                play_slot,
+                play_guessed,
+                ticks,
+            } => {
+                let snap = if self.control.is_human(offense) {
+                    pressed.contains(Pad::A) || ticks >= 180
+                } else {
+                    ticks >= 48
+                };
+                if snap {
+                    self.snap_ball(offense, play_slot, play_guessed, audio);
+                } else {
+                    self.phase = MatchPhase::PreSnap {
+                        offense,
+                        play_slot,
+                        play_guessed,
+                        ticks: ticks + 1,
+                    };
+                }
+            }
+            MatchPhase::LivePlay {
+                offense,
+                play_slot,
+                is_pass,
+                play_guessed,
+                ticks,
+                pass_thrown,
+                pass_caught,
+            } => {
+                self.step_live_play(
+                    offense,
+                    play_slot,
+                    is_pass,
+                    play_guessed,
+                    ticks,
+                    pass_thrown,
+                    pass_caught,
+                    pad,
+                    pressed,
+                    audio,
+                );
+            }
+            MatchPhase::KickMeter {
+                offense,
+                is_fg,
+                is_pat,
+                mut meter,
+                mut rising,
+                mut cpu_timer,
+            } => {
+                if rising {
+                    meter = meter.saturating_add(4);
+                    if meter >= 100 {
+                        meter = 100;
+                        rising = false;
+                    }
+                } else {
+                    meter = meter.saturating_sub(4);
+                    if meter == 0 {
+                        rising = true;
+                    }
+                }
+                let kick_now = if self.control.is_human(offense) {
+                    pressed.contains(Pad::A)
+                } else if cpu_timer == 0 {
+                    let kicker = self.team(offense).player(if is_fg { 28 } else { 29 });
+                    let sweet_band = if is_pat {
+                        18
+                    } else {
+                        10 + i32::from(100u8.saturating_sub(kicker.kicking_ability) / 6)
+                    };
+                    (i32::from(meter) - 50).abs() <= sweet_band
+                } else {
+                    false
+                };
+                cpu_timer = cpu_timer.saturating_sub(1);
+                if kick_now {
+                    self.launch_special_kick(offense, is_fg, is_pat, meter, audio);
+                } else {
+                    self.phase = MatchPhase::KickMeter {
+                        offense,
+                        is_fg,
+                        is_pat,
+                        meter,
+                        rising,
+                        cpu_timer,
+                    };
+                }
+            }
+            MatchPhase::KickFlight {
+                offense,
+                is_fg,
+                is_pat,
+                good,
+                timer,
+            } => {
+                self.ball.x = (self.ball.x + self.ball.vx).clamp(0.0, FIELD_LEN_YDS);
+                self.ball.y = (self.ball.y + self.ball.vy).clamp(1.0, FIELD_WID_YDS - 1.0);
+                self.ball.z = (self.ball.z + self.ball.vz).max(0.0);
+                self.ball.vz -= 0.045;
+                self.track_camera(self.ball.x);
+                if timer <= 1 {
+                    self.resolve_special_kick(offense, is_fg, is_pat, good, audio);
+                } else {
+                    self.phase = MatchPhase::KickFlight {
+                        offense,
+                        is_fg,
+                        is_pat,
+                        good,
+                        timer: timer - 1,
+                    };
+                }
+            }
+            MatchPhase::Banner {
+                title,
+                detail,
+                timer,
+                next,
+            } => {
+                if timer <= 1 || (timer < 85 && pressed.intersects(Pad::A | Pad::START)) {
+                    self.finish_banner(next, audio);
+                } else {
+                    self.phase = MatchPhase::Banner {
+                        title,
+                        detail,
+                        timer: timer - 1,
+                        next,
+                    };
+                }
+            }
+            MatchPhase::FinalScore => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::league::LeagueData;
+
+    #[test]
+    fn pass_coverage_tracks_receivers_and_qb_scramble_blocks_illegal_pass() {
+        let league = LeagueData::minimal_default();
+        let mut m = MatchState::new(
+            &league,
+            league.teams[0].clone(),
+            league.teams[1].clone(),
+            ControlMode::PlayerAway,
+            42,
+        );
+        let mut audio = Vec::new();
+        m.los_x = LEFT_GOAL_X + 30.0;
+        m.first_down_x = m.los_x + 10.0;
+        m.spawn_scrimmage_formation(TeamSide::Away, 4); // Pass slot
+        m.snap_ball(TeamSide::Away, 4, false, &mut audio);
+
+        let cb1_start_x = m.actors[18].x;
+        // Step 60 frames while QB stays in pocket: CB1 should hold cushion then drop
+        // downfield mirroring WR1 rather than abandoning coverage to rush the QB.
+        for _ in 0..60 {
+            m.step(Pad::EMPTY, &mut audio);
+        }
+        assert!(
+            m.actors[18].x > cb1_start_x,
+            "CB1 should drop downfield covering WR1 (start={cb1_start_x}, now={})",
+            m.actors[18].x
+        );
+        assert!(
+            (m.actors[18].y - m.actors[3].y).abs() < 4.0,
+            "CB1 should shadow WR1's vertical lane (cb1_y={}, wr1_y={})",
+            m.actors[18].y,
+            m.actors[3].y
+        );
+
+        // Move QB past LOS and press A: must NOT throw an illegal forward pass
+        m.actors[0].x = m.los_x + 3.0;
+        m.step(Pad::A, &mut audio);
+        assert!(
+            !m.ball.in_flight,
+            "QB past LOS must scramble instead of throwing illegal forward pass"
+        );
+    }
+
+    #[test]
+    fn qb_tackled_behind_los_on_pass_play_records_sack() {
+        let league = LeagueData::minimal_default();
+        let mut m = MatchState::new(
+            &league,
+            league.teams[0].clone(),
+            league.teams[1].clone(),
+            ControlMode::PlayerAway,
+            7,
+        );
+        let mut audio = Vec::new();
+        m.los_x = LEFT_GOAL_X + 35.0;
+        m.first_down_x = m.los_x + 10.0;
+        m.spawn_scrimmage_formation(TeamSide::Away, 4);
+        m.snap_ball(TeamSide::Away, 4, false, &mut audio);
+
+        // Put a high-hit-power defender directly on top of QB behind LOS
+        m.actors[0].x = m.los_x - 5.0;
+        m.actors[0].power = 6;
+        m.actors[11].x = m.actors[0].x;
+        m.actors[11].y = m.actors[0].y;
+        m.actors[11].hit_power = 99;
+        for _ in 0..8 {
+            m.step(Pad::EMPTY, &mut audio);
+            if matches!(m.phase, MatchPhase::Banner { .. }) {
+                break;
+            }
+        }
+        match &m.phase {
+            MatchPhase::Banner { title, .. } => {
+                assert!(
+                    title.starts_with("SACK!"),
+                    "expected SACK banner, got {title}"
+                );
+            }
+            other => panic!("expected SACK banner, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cpu_qb_stays_in_pocket_and_throws_pass_while_human_b_cycles_without_diving() {
+        let league = LeagueData::minimal_default();
+        // S4: CPU QB drops back in pocket and actually throws forward pass
+        let mut cpu = MatchState::new(
+            &league,
+            league.teams[0].clone(),
+            league.teams[1].clone(),
+            ControlMode::CpuVsCpu,
+            99,
+        );
+        let mut audio = Vec::new();
+        cpu.los_x = LEFT_GOAL_X + 30.0;
+        cpu.first_down_x = cpu.los_x + 10.0;
+        cpu.spawn_scrimmage_formation(TeamSide::Away, 4);
+        cpu.snap_ball(TeamSide::Away, 4, false, &mut audio);
+
+        let mut threw = false;
+        for _ in 0..80 {
+            cpu.step(Pad::EMPTY, &mut audio);
+            if cpu.ball.in_flight && !cpu.ball.is_kick {
+                threw = true;
+                break;
+            }
+        }
+        assert!(threw, "CPU QB must stay in pocket and throw on pass plays");
+
+        // S6: Human pressing B while behind LOS cycles receiver without starting QB dive
+        let mut human = MatchState::new(
+            &league,
+            league.teams[0].clone(),
+            league.teams[1].clone(),
+            ControlMode::PlayerAway,
+            11,
+        );
+        human.los_x = LEFT_GOAL_X + 30.0;
+        human.first_down_x = human.los_x + 10.0;
+        human.spawn_scrimmage_formation(TeamSide::Away, 4);
+        human.snap_ball(TeamSide::Away, 4, false, &mut audio);
+        let before_target = human.pass_target;
+        human.step(Pad::B, &mut audio);
+        assert_ne!(human.pass_target, before_target, "B must cycle receiver");
+        assert_eq!(
+            human.actors[0].dive_timer, 0,
+            "B must not trigger a QB dive while behind the LOS"
+        );
+    }
+
+    #[test]
+    fn cpu_fg_and_pat_hit_sweet_spot_clock_uses_clock_rate_and_q1_preserves_kickoff() {
+        let mut league = LeagueData::minimal_default();
+        league.clock_rate = 16;
+        let mut m = MatchState::new(
+            &league,
+            league.teams[0].clone(),
+            league.teams[1].clone(),
+            ControlMode::CpuVsCpu,
+            5,
+        );
+        let mut audio = Vec::new();
+
+        // S7: clock ticks at league.clock_rate (16 frames/sec), not hardcoded 60
+        let start_secs = m.clock_seconds;
+        for _ in 0..16 {
+            m.advance_game_clock(&mut audio);
+        }
+        assert_eq!(m.clock_seconds, start_secs - 1);
+
+        // S5: CPU PAT from 3-yard line succeeds cleanly
+        m.finish_banner(
+            PostBannerAction::ExtraPoint {
+                offense: TeamSide::Away,
+            },
+            &mut audio,
+        );
+        let mut pat_good = None;
+        for _ in 0..120 {
+            m.step(Pad::EMPTY, &mut audio);
+            if let MatchPhase::KickFlight {
+                is_pat: true, good, ..
+            } = m.phase
+            {
+                pat_good = Some(good);
+                break;
+            }
+        }
+        assert_eq!(
+            pat_good,
+            Some(true),
+            "CPU PAT should release in sweet spot and succeed"
+        );
+
+        // S8: Q1 expiration during pending Kickoff preserves Kickoff across END OF QUARTER
+        m.quarter = 1;
+        m.clock_seconds = 0;
+        m.finish_banner(
+            PostBannerAction::Kickoff {
+                kicking_side: TeamSide::Away,
+            },
+            &mut audio,
+        );
+        match &m.phase {
+            MatchPhase::Banner { title, next, .. } => {
+                assert_eq!(title, "END OF QUARTER");
+                assert_eq!(
+                    *next,
+                    PostBannerAction::Kickoff {
+                        kicking_side: TeamSide::Away
+                    }
+                );
+            }
+            other => panic!("expected END OF QUARTER banner preserving Kickoff, got {other:?}"),
+        }
+    }
+}
