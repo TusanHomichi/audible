@@ -19,7 +19,9 @@ use kit_oracle::backend::{EventTrace, PatchRam, VideoInspect, WorkRam};
 use kit_oracle::lockstep::{self, Position, RunError};
 use kit_oracle::{Region, sha256};
 
-use crate::audio::{ApuTraceFilter, ApuTraceMismatch, ApuTraceOptions, compare_frame_writes};
+use crate::audio::{
+    ApuTraceFilter, ApuTraceMismatch, ApuTraceOptions, compare_frame_writes, normalize_writes,
+};
 use crate::ppu::{
     IndexedFrame, IndexedFrameError, IndexedPixelMismatch, IndexedVideo, PpuDiffOptions,
     PpuMismatch, PpuSnapshot,
@@ -495,9 +497,10 @@ where
             if let Some(mismatch) = compare_frame_writes(&a_apu, &b_apu, opts.apu) {
                 return Err(CrossCheckError::ApuDisagreement(mismatch));
             }
+            let canonical_apu = normalize_writes(&a_apu, opts.apu);
             apu_stream.extend_from_slice(&pos.input.to_le_bytes());
-            apu_stream.extend_from_slice(&(a_apu.len() as u32).to_le_bytes());
-            for &w in &a_apu {
+            apu_stream.extend_from_slice(&(canonical_apu.len() as u32).to_le_bytes());
+            for w in canonical_apu {
                 apu_stream.extend_from_slice(&w.addr.to_le_bytes());
                 apu_stream.push(w.value);
             }

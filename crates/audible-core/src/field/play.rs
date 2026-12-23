@@ -115,11 +115,8 @@ impl MatchState {
             target_actor: Some(0),
             is_kick: true,
         };
-        self.user_actor = if self.control.is_human(recv_side) {
-            0
-        } else {
-            11
-        };
+        self.user_actor = 0;
+        self.defense_user_actor = 11;
         self.track_camera(kick_x);
     }
 
@@ -149,12 +146,15 @@ impl MatchState {
         };
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn step_kickoff_return(
         &mut self,
         offense: TeamSide,
         ticks: u16,
-        pad: Pad,
-        pressed: Pad,
+        p1: Pad,
+        p1_pressed: Pad,
+        p2: Pad,
+        p2_pressed: Pad,
         audio: &mut Vec<AudioEvent>,
     ) {
         if self.ball.in_flight {
@@ -212,7 +212,9 @@ impl MatchState {
 
         // Live kick return!
         self.advance_game_clock(audio);
-        self.step_carrier_and_defense(offense, false, false, pad, pressed, audio, true);
+        self.step_carrier_and_defense(
+            offense, false, false, p1, p1_pressed, p2, p2_pressed, audio, true,
+        );
         if matches!(self.phase, MatchPhase::KickoffReturn { .. }) {
             self.phase = MatchPhase::KickoffReturn {
                 offense,
@@ -224,7 +226,7 @@ impl MatchState {
     pub(super) fn enter_play_call(&mut self, offense: TeamSide, audio: &mut Vec<AudioEvent>) {
         self.possession = offense;
         let def_call = (next_rng(&mut self.rng) % 8) as u8;
-        let cpu_timer = if self.control.is_human(offense.other()) {
+        let cpu_timer = if self.control.calls_plays(offense.other()) {
             120
         } else {
             42
@@ -235,7 +237,164 @@ impl MatchState {
             cursor: 0,
             cpu_timer,
             defense_call: def_call,
+            offense_ready: false,
+            defense_ready: false,
         };
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn step_play_call(
+        &mut self,
+        offense: TeamSide,
+        mut cursor: u8,
+        mut cpu_timer: u8,
+        mut defense_call: u8,
+        mut offense_ready: bool,
+        mut defense_ready: bool,
+        p1: Pad,
+        p1_pressed: Pad,
+        p2: Pad,
+        p2_pressed: Pad,
+        audio: &mut Vec<AudioEvent>,
+    ) {
+        let defense = offense.other();
+        let off_human = self.control.calls_plays(offense);
+        let def_human = self.control.calls_plays(defense);
+
+        let direct_slot = |pad: Pad, pressed: Pad| -> Option<u8> {
+            let dir = if pad.contains(Pad::LEFT) {
+                Some(0u8)
+            } else if pad.contains(Pad::UP) {
+                Some(1u8)
+            } else if pad.contains(Pad::RIGHT) {
+                Some(2u8)
+            } else if pad.contains(Pad::DOWN) {
+                Some(3u8)
+            } else {
+                None
+            };
+            let col = dir?;
+            if pressed.intersects(Pad::A | Pad::B) {
+                Some(if pressed.contains(Pad::B) {
+                    4 + col
+                } else {
+                    col
+                })
+            } else {
+                None
+            }
+        };
+
+        // 1. Offensive play selection (human/coach via side pad, or CPU)
+        if off_human {
+            if !offense_ready {
+                let (off_pad, off_pressed) =
+                    self.side_input(offense, p1, p1_pressed, p2, p2_pressed);
+                if let Some(chosen) = direct_slot(off_pad, off_pressed) {
+                    cursor = chosen;
+                    offense_ready = true;
+                    audio.push(AudioEvent::PlaySfx(SfxCue::Confirm));
+                } else {
+                    if off_pressed.contains(Pad::SELECT) {
+                        cursor = if cursor == 8 { 9 } else { 8 };
+                        audio.push(AudioEvent::PlaySfx(SfxCue::CursorMove));
+                    }
+                    let prev = cursor;
+                    if off_pressed.contains(Pad::LEFT) {
+                        cursor = match cursor {
+                            0..=3 => (cursor + 3) % 4,
+                            4..=7 => 4 + (cursor - 4 + 3) % 4,
+                            8 => 9,
+                            _ => 8,
+                        };
+                    } else if off_pressed.contains(Pad::RIGHT) {
+                        cursor = match cursor {
+                            0..=3 => (cursor + 1) % 4,
+                            4..=7 => 4 + (cursor - 4 + 1) % 4,
+                            8 => 9,
+                            _ => 8,
+                        };
+                    } else if off_pressed.contains(Pad::UP) {
+                        cursor = match cursor {
+                            0..=3 => 8 + (cursor / 2).min(1),
+                            4..=7 => cursor - 4,
+                            8 => 4,
+                            _ => 6,
+                        };
+                    } else if off_pressed.contains(Pad::DOWN) {
+                        cursor = match cursor {
+                            0..=3 => cursor + 4,
+                            4..=7 => 8 + ((cursor - 4) / 2).min(1),
+                            8 => 0,
+                            _ => 2,
+                        };
+                    }
+                    if cursor != prev {
+                        audio.push(AudioEvent::PlaySfx(SfxCue::CursorMove));
+                    }
+                    if off_pressed.contains(Pad::A) {
+                        offense_ready = true;
+                        audio.push(AudioEvent::PlaySfx(SfxCue::Confirm));
+                    }
+                }
+            }
+        } else if !offense_ready && (cpu_timer == 0 || defense_ready) {
+            cursor = self.choose_cpu_offense_slot(offense);
+            offense_ready = true;
+            audio.push(AudioEvent::PlaySfx(SfxCue::Confirm));
+        }
+
+        // 2. Defensive play selection (human/coach via side pad, or CPU)
+        if def_human {
+            if !defense_ready {
+                let (def_pad, def_pressed) =
+                    self.side_input(defense, p1, p1_pressed, p2, p2_pressed);
+                if let Some(chosen) = direct_slot(def_pad, def_pressed) {
+                    defense_call = chosen;
+                    defense_ready = true;
+                    audio.push(AudioEvent::PlaySfx(SfxCue::Confirm));
+                } else {
+                    let prev = defense_call;
+                    if def_pressed.contains(Pad::LEFT) {
+                        defense_call = (defense_call + 7) % 8;
+                    } else if def_pressed.contains(Pad::RIGHT) {
+                        defense_call = (defense_call + 1) % 8;
+                    } else if def_pressed.intersects(Pad::UP | Pad::DOWN) {
+                        defense_call = (defense_call + 4) % 8;
+                    }
+                    if defense_call != prev {
+                        audio.push(AudioEvent::PlaySfx(SfxCue::CursorMove));
+                    }
+                    if def_pressed.contains(Pad::A) {
+                        defense_ready = true;
+                        audio.push(AudioEvent::PlaySfx(SfxCue::Confirm));
+                    }
+                }
+            }
+        } else if !defense_ready && (offense_ready || cpu_timer == 0) {
+            defense_ready = true;
+        }
+
+        // If defense just locked while CPU offense hasn't picked yet, resolve CPU offense immediately.
+        if !off_human && !offense_ready && defense_ready {
+            cursor = self.choose_cpu_offense_slot(offense);
+            offense_ready = true;
+            audio.push(AudioEvent::PlaySfx(SfxCue::Confirm));
+        }
+
+        if offense_ready && defense_ready {
+            self.confirm_play_call(offense, cursor, defense_call, audio);
+        } else {
+            cpu_timer = cpu_timer.saturating_sub(1);
+            self.phase = MatchPhase::PlayCall {
+                offense,
+                cursor,
+                cpu_timer,
+                defense_call,
+                offense_ready,
+                defense_ready,
+            };
+        }
     }
 
     pub(super) fn choose_cpu_offense_slot(&mut self, offense: TeamSide) -> u8 {
@@ -406,11 +565,8 @@ impl MatchState {
             is_kick: false,
         };
         self.pass_target = 3; // WR1
-        self.user_actor = if self.control.is_human(offense) {
-            0
-        } else {
-            15 // MLB
-        };
+        self.user_actor = 0;
+        self.defense_user_actor = 15; // MLB
         self.track_camera(los);
     }
 
@@ -458,11 +614,16 @@ impl MatchState {
         ticks: u16,
         mut pass_thrown: bool,
         mut pass_caught: bool,
-        pad: Pad,
-        pressed: Pad,
+        p1: Pad,
+        p1_pressed: Pad,
+        p2: Pad,
+        p2_pressed: Pad,
         audio: &mut Vec<AudioEvent>,
     ) {
         self.advance_game_clock(audio);
+        let (off_pad, off_pressed) = self.side_input(offense, p1, p1_pressed, p2, p2_pressed);
+        let (def_pad, def_pressed) =
+            self.side_input(offense.other(), p1, p1_pressed, p2, p2_pressed);
 
         let qb_behind_los = self.ball.carrier == Some(0)
             && match offense {
@@ -475,7 +636,7 @@ impl MatchState {
         if is_pass && !pass_thrown {
             self.update_pass_routes(offense, ticks);
             if self.control.is_human(offense) {
-                if qb_behind_los && pressed.contains(Pad::B) {
+                if qb_behind_los && off_pressed.contains(Pad::B) {
                     self.pass_target = match self.pass_target {
                         3 => 4,
                         4 => 5,
@@ -484,7 +645,7 @@ impl MatchState {
                     };
                     audio.push(AudioEvent::PlaySfx(SfxCue::CursorMove));
                 }
-                if qb_behind_los && pressed.contains(Pad::A) {
+                if qb_behind_los && off_pressed.contains(Pad::A) {
                     self.throw_pass(offense, self.pass_target, audio);
                     pass_thrown = true;
                 }
@@ -506,7 +667,7 @@ impl MatchState {
                 && tgt < 11
             {
                 self.user_actor = tgt;
-                let (ix, iy) = super::physics::dpad_vec(pad);
+                let (ix, iy) = super::physics::dpad_vec(off_pad);
                 if ix != 0.0 || iy != 0.0 {
                     let a = &mut self.actors[tgt];
                     a.x = (a.x + ix * a.max_speed * 1.15).clamp(1.0, FIELD_LEN_YDS - 1.0);
@@ -519,7 +680,7 @@ impl MatchState {
             self.ball.z += self.ball.vz;
             self.ball.vz -= 0.042;
             self.track_camera(self.ball.x);
-            self.step_defense_pursuit(offense, play_guessed, false, pad, pressed, audio);
+            self.step_defense_pursuit(offense, play_guessed, false, def_pad, def_pressed, audio);
 
             if self.ball.z <= 0.0 {
                 self.ball.z = 0.0;
@@ -547,8 +708,10 @@ impl MatchState {
             offense,
             play_guessed,
             in_pass_coverage,
-            pad,
-            pressed,
+            p1,
+            p1_pressed,
+            p2,
+            p2_pressed,
             audio,
             false,
         );

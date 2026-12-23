@@ -205,11 +205,13 @@ fn extracted_retail_nsf_traces_all_69_tracks_within_cycle_budgets() {
     assert_eq!(tracer.file().total_songs, 69);
 
     let mut total_writes = 0usize;
+    let mut silent_tracks = Vec::new();
     for track in 0..69u8 {
         let frames = tracer
             .trace_track(track, 30)
             .unwrap_or_else(|err| panic!("track {} failed to trace: {err}", track + 1));
         assert_eq!(frames.len(), 30);
+        let mut track_writes = 0usize;
         for writes in &frames {
             assert!(
                 writes
@@ -218,9 +220,17 @@ fn extracted_retail_nsf_traces_all_69_tracks_within_cycle_budgets() {
                 "track {} emitted non-APU register address",
                 track + 1
             );
-            total_writes += writes.len();
+            track_writes += writes.len();
         }
+        if track_writes == 0 {
+            silent_tracks.push(track + 1);
+        }
+        total_writes += track_writes;
     }
+    assert!(
+        silent_tracks.is_empty(),
+        "expected every retail NSF track to emit RP2A03 register writes, silent tracks: {silent_tracks:?}"
+    );
     assert!(total_writes > 0, "expected RP2A03 writes across 69 tracks");
-    eprintln!("69 retail NSF tracks traced cleanly ({total_writes} RP2A03 register writes)");
+    eprintln!("69/69 retail NSF tracks emitted valid RP2A03 writes ({total_writes} total)");
 }

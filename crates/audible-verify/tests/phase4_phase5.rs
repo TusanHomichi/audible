@@ -51,6 +51,9 @@ enum SimFault {
         frame: u64,
         value: u8,
     },
+    PrependRedundantApuWrite {
+        frame: u64,
+    },
 }
 
 /// Full-featured synthetic NES backend implementing `WorkRam`, `SaveRam`,
@@ -169,6 +172,13 @@ impl EmulatorBackend for FullSyntheticNes {
             }
             SimFault::MutateApuValue { frame, value } if frame == f => {
                 self.apu_writes[0].value = value;
+            }
+            SimFault::PrependRedundantApuWrite { frame } if frame == f => {
+                // Insert an earlier write to the same register that is overwritten
+                // before frame end, so final-register-state comparison agrees while
+                // raw unnormalized hashing would differ on oracle swap.
+                let addr = self.apu_writes[0].addr;
+                self.apu_writes.insert(0, ApuWrite { addr, value: 0x01 });
             }
             _ => {}
         }
@@ -290,11 +300,7 @@ fn save_ram_verification_passes_and_catches_single_byte_or_presence_drift() {
                 reference: 3,
                 candidate: 3,
             },
-            SaveObserveError::Mismatch(SaveRamMismatch::Byte {
-                offset: 0x0700,
-                expected: 0xFE,
-                actual: 0x09,
-            })
+            SaveObserveError::Mismatch(SaveRamMismatch::Byte { offset: 0x0700 })
         )
     );
 
@@ -483,4 +489,31 @@ fn patch_ram_micro_scenario_and_two_oracle_cross_check_pass_and_catch_faults() {
             CrossCheckError::ApuDisagreement(ApuTraceMismatch::WriteAt { index: 0, .. })
         )
     ));
+
+    // 6. SaveRamMismatch::Display redacts raw save-RAM byte values.
+    let sram_msg = SaveRamMismatch::Byte { offset: 0x0700 }.to_string();
+    assert!(sram_msg.contains("0x0700") && sram_msg.contains("$6700"));
+    assert!(!sram_msg.contains("expected") && !sram_msg.contains("actual"));
+
+    // 7. Cross-oracle APU receipt hashes the canonicalized stream, so swapping
+    //    oracle order under `final_register_state_only` produces identical digests.
+    let mut opts_final = CrossCheckOptions::default();
+    opts_final.apu.final_register_state_only = true;
+    let mut ab_a = FullSyntheticNes::new("jgenesis-sim", None, SimFault::None);
+    let mut ab_b = FullSyntheticNes::new(
+        "mesen2-sim",
+        None,
+        SimFault::PrependRedundantApuWrite { frame: 2 },
+    );
+    let r_ab = cross_check_oracles(&mut ab_a, &mut ab_b, inputs, opts_final)
+        .expect("final-state cross-check A/B agrees");
+    let mut ba_a = FullSyntheticNes::new("jgenesis-sim", None, SimFault::None);
+    let mut ba_b = FullSyntheticNes::new(
+        "mesen2-sim",
+        None,
+        SimFault::PrependRedundantApuWrite { frame: 2 },
+    );
+    let r_ba = cross_check_oracles(&mut ba_b, &mut ba_a, inputs, opts_final)
+        .expect("final-state cross-check B/A agrees");
+    assert_eq!(r_ab.apu_trace_sha256, r_ba.apu_trace_sha256);
 }

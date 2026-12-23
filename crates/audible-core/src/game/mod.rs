@@ -153,8 +153,15 @@ impl GameSession {
 
     /// Advances the entire game session by one 60 Hz frame for Player 1 `raw_pad`.
     pub fn step(&mut self, raw_pad: Pad) {
+        self.step_two_player(raw_pad, Pad::EMPTY);
+    }
+
+    /// Advances the entire game session by one 60 Hz frame with independent
+    /// Player 1 and Player 2 controllers.
+    pub fn step_two_player(&mut self, raw_p1: Pad, raw_p2: Pad) {
         // Guard against impossible opposite D-pad chords (hardware physical lock).
-        let pad = sanitize_dpad(raw_pad);
+        let pad = sanitize_dpad(raw_p1);
+        let p2 = sanitize_dpad(raw_p2);
         let pressed = pad & !self.prev_pad;
         self.prev_pad = pad;
         self.frame = self.frame.wrapping_add(1);
@@ -176,7 +183,7 @@ impl GameSession {
                 self.step_team_data(pressed);
             }
             GameScreen::Match { .. } => {
-                self.step_match(pad, pressed);
+                self.step_match(pad, pressed, p2);
             }
         }
     }
@@ -296,14 +303,8 @@ impl GameSession {
             cursor = (cursor + 1) % 6;
             self.emit_sfx(SfxCue::CursorMove);
         } else if pressed.intersects(Pad::A | Pad::START) {
-            let control = match cursor {
-                0 => ControlMode::PlayerAway,
-                1 => ControlMode::TwoPlayer,
-                2 => ControlMode::PlayerVsCoach,
-                3 => ControlMode::CoachAway,
-                4 => ControlMode::CoachVsCoach,
-                _ => ControlMode::CpuVsCpu,
-            };
+            let control = ControlMode::PRESEASON_MODES
+                [usize::from(cursor) % ControlMode::PRESEASON_MODES.len()];
             self.emit_sfx(SfxCue::Confirm);
             self.screen = GameScreen::PreseasonSelect {
                 away_idx: 0,
@@ -497,7 +498,7 @@ impl GameSession {
         };
     }
 
-    fn step_match(&mut self, pad: Pad, pressed: Pad) {
+    fn step_match(&mut self, pad: Pad, pressed: Pad, p2: Pad) {
         let mut finished_exit = false;
         if let GameScreen::Match { state, .. } = &mut self.screen {
             if state.is_finished() {
@@ -506,7 +507,7 @@ impl GameSession {
                 }
             } else {
                 let mut events = Vec::new();
-                state.step(pad, &mut events);
+                state.step_two_player(pad, p2, &mut events);
                 for ev in events {
                     if let AudioEvent::PlayMusic(track) = ev {
                         self.active_music = Some(track);

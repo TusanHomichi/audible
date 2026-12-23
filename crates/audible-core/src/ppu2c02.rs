@@ -197,19 +197,27 @@ impl Ppu2C02 {
     /// Renders the complete `256 x 240` NES 2C02 frame as raw 6-bit 2C02
     /// palette indices (`0x00..=0x3F`) prior to NTSC RGB lookup.
     pub fn render_indexed(&self, indices: &mut [u8; NES_PIXEL_COUNT], chr_banks: &[u8]) {
-        let bg0 = self.palette_ram[0] & 0x3F;
+        let color_mask = if (self.ppu_mask & 0x01) != 0 {
+            0x30
+        } else {
+            0x3F
+        };
+        let bg0 = self.palette_ram[0] & color_mask;
         indices.fill(bg0);
 
         if chr_banks.len() < CHR_1K_BYTES {
             return;
         }
 
+        let show_bg_left = (self.ppu_mask & 0x02) != 0;
+        let show_sp_left = (self.ppu_mask & 0x04) != 0;
         let show_bg = (self.ppu_mask & 0x08) != 0;
         let show_sp = (self.ppu_mask & 0x10) != 0;
         let mut bg_opaque = [false; NES_PIXEL_COUNT];
 
-        // 1. Background scanlines (respecting any MMC3 scanline split bands)
+        // 1. Background scanlines (respecting left-8px clipping & MMC3 scanline split bands)
         if show_bg {
+            let bg_x_start = if show_bg_left { 0usize } else { 8usize };
             for y in 0..NES_HEIGHT {
                 let (slots, scroll_x, scroll_y, ctrl) = self.band_for_scanline(y as u8);
                 let bg_pattern_slot_base = if (ctrl & 0x10) != 0 { 4usize } else { 0usize };
@@ -217,7 +225,7 @@ impl Ppu2C02 {
                 let (tile_row, fine_y) = step_2c02_vertical_scroll(scroll_y, y);
                 let row_off = y * NES_WIDTH;
 
-                for x in 0..NES_WIDTH {
+                for x in bg_x_start..NES_WIDTH {
                     let world_x = (x + usize::from(scroll_x) + base_nt_x * 256) & 511;
                     let nt = (world_x >> 8) & 1;
                     let nt_x = world_x & 255;
@@ -238,7 +246,7 @@ impl Ppu2C02 {
                         let attr_byte = table[960 + (tile_row / 4) * 8 + (tile_col / 4)];
                         let shift = ((tile_row & 2) * 2) + (tile_col & 2);
                         let pal = usize::from((attr_byte >> shift) & 0x03);
-                        let nes_idx = self.palette_ram[pal * 4 + usize::from(ci)] & 0x3F;
+                        let nes_idx = self.palette_ram[pal * 4 + usize::from(ci)] & color_mask;
                         indices[row_off + x] = nes_idx;
                         bg_opaque[row_off + x] = true;
                     }
@@ -307,7 +315,7 @@ impl Ppu2C02 {
 
                     for dx in 0..8usize {
                         let x = sx0 + dx;
-                        if x >= NES_WIDTH || sp_claimed[x] {
+                        if x >= NES_WIDTH || (x < 8 && !show_sp_left) || sp_claimed[x] {
                             continue;
                         }
                         let src_x = if flip_h { 7 - dx } else { dx };
@@ -318,7 +326,7 @@ impl Ppu2C02 {
                             sp_claimed[x] = true;
                             if !(behind_bg && bg_opaque[row_off + x]) {
                                 let nes_idx =
-                                    self.palette_ram[16 + pal * 4 + usize::from(ci)] & 0x3F;
+                                    self.palette_ram[16 + pal * 4 + usize::from(ci)] & color_mask;
                                 indices[row_off + x] = nes_idx;
                             }
                         }
@@ -495,5 +503,57 @@ mod tests {
         assert_eq!(indices[8 * NES_WIDTH], 0x30);
         // Scanline 9 reads nametable row 1 (blank tile 0 -> backdrop 0x11).
         assert_eq!(indices[9 * NES_WIDTH], 0x11);
+    }
+
+    #[test]
+    fn ppu_mask_clips_left_eight_pixels_and_applies_grayscale_mask() {
+        let mut chr = vec![0u8; 8 * CHR_1K_BYTES];
+        // Tile 1: solid color index 1
+        chr[16..24].fill(0xFF);
+
+        let mut ppu = Ppu2C02::new();
+        ppu.ppu_ctrl = 0x80;
+        ppu.palette_ram[0] = 0x11; // backdrop (grayscale -> 0x10)
+        ppu.palette_ram[1] = 0x25; // BG color 1 (grayscale -> 0x20)
+        ppu.palette_ram[17] = 0x16; // SP pal 0 color 1 (grayscale -> 0x10)
+        ppu.clear_nametable(0, 0);
+        ppu.set_tile(0, 0, 0, 1); // x = 0..8
+        ppu.set_tile(0, 1, 0, 1); // x = 8..16
+        ppu.put_sprite(0, 4, 15, 1, 0x00); // y = 16..24, x = 4..12 (spans left-8px boundary)
+
+        // 1. Clip BG left 8px (`ppu_mask` bit 1 = 0), keep sprites left 8px (`bit 2 = 1`).
+        ppu.ppu_mask = 0x1C;
+        let mut indices = [0u8; NES_PIXEL_COUNT];
+        ppu.render_indexed(&mut indices, &chr);
+        assert_eq!(indices[0], 0x11, "x=0 BG must be clipped to backdrop");
+        assert_eq!(indices[7], 0x11, "x=7 BG must be clipped to backdrop");
+        assert_eq!(indices[8], 0x25, "x=8 BG must render normally");
+        assert_eq!(indices[16 * NES_WIDTH + 4], 0x16, "x=4 sprite unclipped");
+
+        // 2. Clip sprites left 8px (`bit 2 = 0`), keep BG left 8px (`bit 1 = 1`).
+        ppu.ppu_mask = 0x1A;
+        ppu.render_indexed(&mut indices, &chr);
+        assert_eq!(indices[0], 0x25, "x=0 BG unclipped");
+        assert_eq!(
+            indices[16 * NES_WIDTH + 4],
+            0x11,
+            "x=4 sprite must be clipped to backdrop"
+        );
+        assert_eq!(
+            indices[16 * NES_WIDTH + 8],
+            0x16,
+            "x=8 sprite right half must render"
+        );
+
+        // 3. Grayscale (`bit 0 = 1`) masks every output palette index with 0x30.
+        ppu.ppu_mask = 0x1F;
+        ppu.render_indexed(&mut indices, &chr);
+        assert_eq!(indices[0], 0x20, "BG 0x25 -> grayscale 0x20");
+        assert_eq!(
+            indices[16 * NES_WIDTH + 4],
+            0x10,
+            "SP 0x16 -> grayscale 0x10"
+        );
+        assert_eq!(indices[100], 0x10, "backdrop 0x11 -> grayscale 0x10");
     }
 }

@@ -840,4 +840,24 @@ fn ppu2c02_render_indexed_matches_render_with_palette_byte_for_byte() {
     let mut fb2 = FrameBuffer::new();
     ppu.render_with_palette(&mut fb2, chr, &custom);
     assert_eq!(fb2.as_rgb24(), indexed.to_rgb24(&custom).as_slice());
+
+    // Palette RAM normalization mirrors sprite $3F10/$14/$18/$1C to BG $3F00/$04/$08/$0C
+    // without collapsing distinct BG entries $3F04/$3F08/$3F0C into $3F00.
+    let mut snap_a = PpuSnapshot::from(&ppu);
+    let mut snap_b = snap_a.clone();
+    snap_a.palette_ram[0x04] = 0x11;
+    snap_b.palette_ram[0x04] = 0x22;
+    assert!(
+        snap_a
+            .first_mismatch(&snap_b, PpuDiffOptions::default())
+            .is_some(),
+        "$3F04 mismatch must not be hidden by palette normalization"
+    );
+    snap_b.palette_ram[0x04] = 0x11;
+    snap_b.palette_ram[0x14] = 0x3F; // $3F14 mirrors $3F04 on 2C02 hardware
+    assert_eq!(
+        snap_a.first_mismatch(&snap_b, PpuDiffOptions::default()),
+        None,
+        "$3F14 sprite mirror of $3F04 must normalize to $3F04"
+    );
 }

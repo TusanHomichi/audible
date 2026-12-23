@@ -255,11 +255,18 @@ impl std::error::Error for SessionCandidateError {}
 
 /// Lockstep [`EmulatorBackend`] wrapping [`GameSession`] with [`Video`],
 /// [`VideoInspect`], and [`IndexedVideo`] support.
+///
+/// By default ([`Self::new`] / [`Self::with_palette`]), `Video` produces the
+/// raw 2C02 PPU RGB frame converted from `IndexedVideo` so hardware PPU
+/// comparisons are never masked by host-drawn match overlays. Call
+/// [`Self::with_display_overlays`] when verifying the final display composite
+/// produced by [`GameSession::render`].
 #[derive(Debug, Clone)]
 pub struct GameSessionCandidate {
     session: GameSession,
     host_frame: u64,
     palette: [[u8; 3]; 64],
+    include_display_overlays: bool,
     last_ppu: Option<Ppu2C02>,
     last_indexed: Box<[u8; NES_PIXEL_COUNT]>,
     last_fb: FrameBuffer,
@@ -281,12 +288,23 @@ impl GameSessionCandidate {
             session,
             host_frame: 0,
             palette,
+            include_display_overlays: false,
             last_ppu: None,
             last_indexed: Box::new([0u8; NES_PIXEL_COUNT]),
             last_fb: FrameBuffer::new(),
         };
         this.refresh_frame();
         this
+    }
+
+    /// Configures whether [`Video::video_frame`] renders through
+    /// [`GameSession::render`] (including pause, defensive-read, and banner
+    /// display overlays) rather than the raw 2C02 PPU indexed frame.
+    #[must_use]
+    pub fn with_display_overlays(mut self, enabled: bool) -> Self {
+        self.include_display_overlays = enabled;
+        self.refresh_frame();
+        self
     }
 
     /// Borrows the wrapped [`GameSession`].
@@ -304,8 +322,12 @@ impl GameSessionCandidate {
         self.last_ppu = self.session.compose_ppu();
         if let Some(ppu) = &self.last_ppu {
             ppu.render_indexed(&mut self.last_indexed, &self.session.league().chr_banks);
-            self.last_fb
-                .fill_from_indexed(&self.last_indexed, &self.palette);
+            if self.include_display_overlays {
+                self.session.render(&mut self.last_fb);
+            } else {
+                self.last_fb
+                    .fill_from_indexed(&self.last_indexed, &self.palette);
+            }
         } else {
             self.session.render(&mut self.last_fb);
         }

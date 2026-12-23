@@ -82,7 +82,17 @@ pub enum ControlMode {
 }
 
 impl ControlMode {
-    /// Cycles to the next control mode on the matchup screen.
+    /// Ordered 6-row Preseason sub-menu modes matching the retail cartridge.
+    pub const PRESEASON_MODES: [Self; 6] = [
+        Self::PlayerAway,
+        Self::TwoPlayer,
+        Self::PlayerVsCoach,
+        Self::CoachAway,
+        Self::CoachVsCoach,
+        Self::CpuVsCpu,
+    ];
+
+    /// Cycles to the next selectable Preseason control mode.
     #[must_use]
     pub const fn next(self) -> Self {
         match self {
@@ -91,9 +101,20 @@ impl ControlMode {
             Self::PlayerVsCoach => Self::CoachAway,
             Self::CoachAway => Self::CoachVsCoach,
             Self::CoachVsCoach => Self::CpuVsCpu,
-            Self::CpuVsCpu => Self::PlayerHome,
-            Self::PlayerHome => Self::PlayerAway,
+            Self::CpuVsCpu | Self::PlayerHome => Self::PlayerAway,
         }
+    }
+
+    /// Returns whether `side` reads Player 2's controller instead of Player 1's.
+    #[must_use]
+    pub const fn uses_p2(self, side: TeamSide) -> bool {
+        matches!(
+            (self, side),
+            (
+                Self::TwoPlayer | Self::PlayerVsCoach | Self::CoachVsCoach,
+                TeamSide::Home
+            )
+        )
     }
 
     /// Short display label.
@@ -279,12 +300,16 @@ pub enum MatchPhase {
     PlayCall {
         /// Team on offense.
         offense: TeamSide,
-        /// Highlighted slot (`0..=9`: `0..=3` Run, `4..=7` Pass, `8` Punt, `9` Field Goal).
+        /// Highlighted offensive slot (`0..=9`: `0..=3` Run, `4..=7` Pass, `8` Punt, `9` Field Goal).
         cursor: u8,
         /// CPU auto-selection countdown when offense is CPU-controlled.
         cpu_timer: u8,
         /// Selected defensive counter (`0..=7`).
         defense_call: u8,
+        /// Whether the offensive side has locked in its play call.
+        offense_ready: bool,
+        /// Whether the defensive side has locked in its play call.
+        defense_ready: bool,
     },
     /// All 22 players lined up at LOS waiting for the snap (`A` to hike).
     PreSnap {
@@ -404,14 +429,18 @@ pub struct MatchState {
     actors: Vec<FieldActor>,
     /// Football position and flight physics.
     ball: BallState,
-    /// Index into `actors` of the user-controlled player.
+    /// Index into `actors` (`0..11`) of the human-controlled offensive actor.
     user_actor: usize,
+    /// Index into `actors` (`11..22`) of the human-controlled defensive actor.
+    defense_user_actor: usize,
     /// Index into `actors` of the currently selected pass receiver (`1..=5`).
     pass_target: usize,
     /// Deterministic PRNG state.
     rng: u64,
-    /// Previous held pad for edge detection inside the match.
+    /// Previous held Player 1 pad for edge detection inside the match.
     prev_pad: Pad,
+    /// Previous held Player 2 pad for edge detection inside the match.
+    prev_pad_p2: Pad,
     /// Monotonic match frame counter.
     frame: u64,
 }
@@ -471,9 +500,11 @@ impl MatchState {
                 is_kick: false,
             },
             user_actor: 0,
+            defense_user_actor: 15,
             pass_target: 3,
             rng,
             prev_pad: Pad::EMPTY,
+            prev_pad_p2: Pad::EMPTY,
             frame: 0,
         };
         m.spawn_kickoff_formation(first_kicker);
@@ -562,23 +593,59 @@ impl MatchState {
                     facing_right: a.facing_right,
                     anim_tick: a.anim_tick,
                     diving: a.dive_timer > 0,
-                    is_controlled: self.control.is_human(a.side) && idx == self.user_actor,
+                    is_controlled: self.is_controlled_actor(idx, a.side),
                     is_target: passing && idx == self.pass_target,
                 }
             })
             .collect()
     }
 
-    /// Advances the match by one 60 Hz frame, appending any triggered audio cues.
+    pub(super) const fn is_controlled_actor(&self, idx: usize, side: TeamSide) -> bool {
+        if !self.control.is_human(side) {
+            return false;
+        }
+        if idx < 11 {
+            idx == self.user_actor
+        } else {
+            idx == self.defense_user_actor
+        }
+    }
+
+    pub(super) const fn side_input(
+        &self,
+        side: TeamSide,
+        p1: Pad,
+        p1_pressed: Pad,
+        p2: Pad,
+        p2_pressed: Pad,
+    ) -> (Pad, Pad) {
+        if self.control.uses_p2(side) {
+            (p2, p2_pressed)
+        } else {
+            (p1, p1_pressed)
+        }
+    }
+
+    /// Advances the match by one 60 Hz frame with Player 1 input `pad`,
+    /// appending any triggered audio cues.
     pub fn step(&mut self, pad: Pad, audio: &mut Vec<AudioEvent>) {
-        let pressed = pad & !self.prev_pad;
-        self.prev_pad = pad;
+        self.step_two_player(pad, Pad::EMPTY, audio);
+    }
+
+    /// Advances the match by one 60 Hz frame with independent Player 1 and
+    /// Player 2 inputs, appending any triggered audio cues.
+    pub fn step_two_player(&mut self, p1: Pad, p2: Pad, audio: &mut Vec<AudioEvent>) {
+        let p1_pressed = p1 & !self.prev_pad;
+        self.prev_pad = p1;
+        let p2_pressed = p2 & !self.prev_pad_p2;
+        self.prev_pad_p2 = p2;
+        let any_pressed = p1_pressed | p2_pressed;
         self.frame = self.frame.wrapping_add(1);
 
         if matches!(self.phase, MatchPhase::FinalScore) {
             return;
         }
-        if pressed.contains(Pad::START)
+        if any_pressed.contains(Pad::START)
             && !matches!(
                 self.phase,
                 MatchPhase::CoinToss { .. } | MatchPhase::Banner { .. }
@@ -598,7 +665,7 @@ impl MatchState {
                 if timer == 90 {
                     audio.push(AudioEvent::PlayMusic(MusicTrack::Menu));
                 }
-                if timer <= 1 || pressed.intersects(Pad::A | Pad::START) {
+                if timer <= 1 || any_pressed.intersects(Pad::A | Pad::START) {
                     let kicking_side = self.first_half_kicker;
                     self.start_kickoff_meter(kicking_side, audio);
                 } else {
@@ -623,7 +690,10 @@ impl MatchState {
                         rising = true;
                     }
                 }
-                let human_kick = self.control.is_human(kicking_side) && pressed.contains(Pad::A);
+                let (_, kick_pressed) =
+                    self.side_input(kicking_side, p1, p1_pressed, p2, p2_pressed);
+                let human_kick =
+                    self.control.is_human(kicking_side) && kick_pressed.contains(Pad::A);
                 let cpu_kick = !self.control.is_human(kicking_side) && cpu_timer == 0;
                 cpu_timer = cpu_timer.saturating_sub(1);
                 if human_kick || cpu_kick {
@@ -638,118 +708,29 @@ impl MatchState {
                 }
             }
             MatchPhase::KickoffReturn { offense, ticks } => {
-                self.step_kickoff_return(offense, ticks, pad, pressed, audio);
+                self.step_kickoff_return(offense, ticks, p1, p1_pressed, p2, p2_pressed, audio);
             }
             MatchPhase::PlayCall {
                 offense,
-                mut cursor,
-                mut cpu_timer,
+                cursor,
+                cpu_timer,
                 defense_call,
+                offense_ready,
+                defense_ready,
             } => {
-                if self.control.calls_plays(offense) {
-                    // Direct play-call shortcut: hold D-pad direction + press A (Run 0..3) or B (Pass 4..7)!
-                    let direct_dir = if pad.contains(Pad::LEFT) {
-                        Some(0u8)
-                    } else if pad.contains(Pad::UP) {
-                        Some(1u8)
-                    } else if pad.contains(Pad::RIGHT) {
-                        Some(2u8)
-                    } else if pad.contains(Pad::DOWN) {
-                        Some(3u8)
-                    } else {
-                        None
-                    };
-                    if let Some(col) = direct_dir
-                        && pressed.intersects(Pad::A | Pad::B)
-                    {
-                        let chosen = if pressed.contains(Pad::B) {
-                            4 + col
-                        } else {
-                            col
-                        };
-                        audio.push(AudioEvent::PlaySfx(SfxCue::Confirm));
-                        self.confirm_play_call(offense, chosen, defense_call, audio);
-                        return;
-                    }
-                    if pressed.contains(Pad::SELECT) {
-                        cursor = if cursor == 8 { 9 } else { 8 };
-                        audio.push(AudioEvent::PlaySfx(SfxCue::CursorMove));
-                    }
-                    let prev = cursor;
-                    if pressed.contains(Pad::LEFT) {
-                        cursor = match cursor {
-                            0..=3 => (cursor + 3) % 4,
-                            4..=7 => 4 + (cursor - 4 + 3) % 4,
-                            8 => 9,
-                            _ => 8,
-                        };
-                    } else if pressed.contains(Pad::RIGHT) {
-                        cursor = match cursor {
-                            0..=3 => (cursor + 1) % 4,
-                            4..=7 => 4 + (cursor - 4 + 1) % 4,
-                            8 => 9,
-                            _ => 8,
-                        };
-                    } else if pressed.contains(Pad::UP) {
-                        cursor = match cursor {
-                            0..=3 => 8 + (cursor / 2).min(1),
-                            4..=7 => cursor - 4,
-                            8 => 4,
-                            _ => 6,
-                        };
-                    } else if pressed.contains(Pad::DOWN) {
-                        cursor = match cursor {
-                            0..=3 => cursor + 4,
-                            4..=7 => 8 + ((cursor - 4) / 2).min(1),
-                            8 => 0,
-                            _ => 2,
-                        };
-                    }
-                    if cursor != prev {
-                        audio.push(AudioEvent::PlaySfx(SfxCue::CursorMove));
-                    }
-                    if pressed.contains(Pad::A) {
-                        audio.push(AudioEvent::PlaySfx(SfxCue::Confirm));
-                        self.confirm_play_call(offense, cursor, defense_call, audio);
-                    } else {
-                        self.phase = MatchPhase::PlayCall {
-                            offense,
-                            cursor,
-                            cpu_timer,
-                            defense_call,
-                        };
-                    }
-                } else {
-                    // User may pick defensive counter (`0..=7`) while CPU chooses offense.
-                    let mut def = defense_call;
-                    if self.control.calls_plays(offense.other()) {
-                        if pressed.contains(Pad::LEFT) {
-                            def = (def + 7) % 8;
-                            audio.push(AudioEvent::PlaySfx(SfxCue::CursorMove));
-                        } else if pressed.contains(Pad::RIGHT) {
-                            def = (def + 1) % 8;
-                            audio.push(AudioEvent::PlaySfx(SfxCue::CursorMove));
-                        } else if pressed.intersects(Pad::UP | Pad::DOWN) {
-                            def = (def + 4) % 8;
-                            audio.push(AudioEvent::PlaySfx(SfxCue::CursorMove));
-                        }
-                    }
-                    if cpu_timer == 0
-                        || (self.control.calls_plays(offense.other()) && pressed.contains(Pad::A))
-                    {
-                        let cpu_choice = self.choose_cpu_offense_slot(offense);
-                        audio.push(AudioEvent::PlaySfx(SfxCue::Confirm));
-                        self.confirm_play_call(offense, cpu_choice, def, audio);
-                    } else {
-                        cpu_timer -= 1;
-                        self.phase = MatchPhase::PlayCall {
-                            offense,
-                            cursor,
-                            cpu_timer,
-                            defense_call: def,
-                        };
-                    }
-                }
+                self.step_play_call(
+                    offense,
+                    cursor,
+                    cpu_timer,
+                    defense_call,
+                    offense_ready,
+                    defense_ready,
+                    p1,
+                    p1_pressed,
+                    p2,
+                    p2_pressed,
+                    audio,
+                );
             }
             MatchPhase::PreSnap {
                 offense,
@@ -757,8 +738,9 @@ impl MatchState {
                 play_guessed,
                 ticks,
             } => {
+                let (_, off_pressed) = self.side_input(offense, p1, p1_pressed, p2, p2_pressed);
                 let snap = if self.control.is_human(offense) {
-                    pressed.contains(Pad::A) || ticks >= 180
+                    off_pressed.contains(Pad::A) || ticks >= 180
                 } else {
                     ticks >= 48
                 };
@@ -790,8 +772,10 @@ impl MatchState {
                     ticks,
                     pass_thrown,
                     pass_caught,
-                    pad,
-                    pressed,
+                    p1,
+                    p1_pressed,
+                    p2,
+                    p2_pressed,
                     audio,
                 );
             }
@@ -815,8 +799,9 @@ impl MatchState {
                         rising = true;
                     }
                 }
+                let (_, off_pressed) = self.side_input(offense, p1, p1_pressed, p2, p2_pressed);
                 let kick_now = if self.control.is_human(offense) {
-                    pressed.contains(Pad::A)
+                    off_pressed.contains(Pad::A)
                 } else if cpu_timer == 0 {
                     let kicker = self.team(offense).player(if is_fg { 28 } else { 29 });
                     let sweet_band = if is_pat {
@@ -872,7 +857,7 @@ impl MatchState {
                 timer,
                 next,
             } => {
-                if timer <= 1 || (timer < 85 && pressed.intersects(Pad::A | Pad::START)) {
+                if timer <= 1 || (timer < 85 && any_pressed.intersects(Pad::A | Pad::START)) {
                     self.finish_banner(next, audio);
                 } else {
                     self.phase = MatchPhase::Banner {
@@ -1087,6 +1072,98 @@ mod tests {
                 );
             }
             other => panic!("expected END OF QUARTER banner preserving Kickoff, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn two_player_and_coach_modes_separate_pads_actors_and_defensive_play_calling() {
+        let league = LeagueData::minimal_default();
+        let away = league.teams[0].clone();
+        let home = league.teams[1].clone();
+
+        // 1. TwoPlayer play-calling waits for BOTH P1 (offense) and P2 (defense) independently.
+        let mut m = MatchState::new(
+            &league,
+            away.clone(),
+            home.clone(),
+            ControlMode::TwoPlayer,
+            7,
+        );
+        let mut audio = Vec::new();
+        m.enter_play_call(TeamSide::Away, &mut audio);
+
+        // P1 selects Run slot 2 (`RIGHT + A`); match must stay in PlayCall until P2 confirms!
+        m.step_two_player(Pad::RIGHT | Pad::A, Pad::EMPTY, &mut audio);
+        assert!(
+            matches!(
+                m.phase,
+                MatchPhase::PlayCall {
+                    cursor: 2,
+                    offense_ready: true,
+                    defense_ready: false,
+                    ..
+                }
+            ),
+            "offense lock must wait for human P2 defense lock, got {:?}",
+            m.phase
+        );
+        // P2 selects exact counter slot 2 (`RIGHT + A`) -> transitions to PreSnap with play_guessed = true!
+        m.step_two_player(Pad::EMPTY, Pad::RIGHT | Pad::A, &mut audio);
+        assert!(
+            matches!(
+                m.phase,
+                MatchPhase::PreSnap {
+                    play_slot: 2,
+                    play_guessed: true,
+                    ..
+                }
+            ),
+            "matching P2 defense call must set play_guessed=true, got {:?}",
+            m.phase
+        );
+
+        // 2. Snap ball: P1 moves carrier UP, P2 moves defender DOWN independently without clobbering actors!
+        m.step_two_player(Pad::A, Pad::EMPTY, &mut audio);
+        assert!(matches!(m.phase, MatchPhase::LivePlay { .. }));
+        let carrier_idx = m.ball.carrier.expect("run carrier");
+        let off_y0 = m.actors[carrier_idx].y;
+        let def_idx = m.defense_user_actor;
+        let def_y0 = m.actors[def_idx].y;
+        for _ in 0..5 {
+            m.step_two_player(Pad::UP, Pad::DOWN, &mut audio);
+        }
+        assert!(
+            m.actors[carrier_idx].y < off_y0,
+            "P1 UP must move offensive carrier upward"
+        );
+        assert!(
+            m.actors[def_idx].y > def_y0,
+            "P2 DOWN must move defensive actor downward independently"
+        );
+        assert!(m.user_actor < 11 && (11..22).contains(&m.defense_user_actor));
+
+        // 3. PlayerVsCoach & CoachVsCoach also require P2 defensive confirmation before PreSnap.
+        for mode in [ControlMode::PlayerVsCoach, ControlMode::CoachVsCoach] {
+            let mut cm = MatchState::new(&league, away.clone(), home.clone(), mode, 9);
+            cm.enter_play_call(TeamSide::Away, &mut audio);
+            cm.step_two_player(Pad::LEFT | Pad::A, Pad::EMPTY, &mut audio);
+            assert!(matches!(
+                cm.phase,
+                MatchPhase::PlayCall {
+                    offense_ready: true,
+                    defense_ready: false,
+                    ..
+                }
+            ));
+            cm.step_two_player(Pad::EMPTY, Pad::LEFT | Pad::A, &mut audio);
+            assert!(matches!(
+                cm.phase,
+                MatchPhase::PreSnap {
+                    play_slot: 0,
+                    play_guessed: true,
+                    ..
+                }
+            ));
         }
     }
 }

@@ -510,6 +510,16 @@ mod tests {
         let p125 = session.compose_ppu().expect("title composes");
         assert_eq!(p125.palette_ram[17..20], [0x01, 0x11, 0x10]);
         assert_eq!(p125.palette_ram[21], 0x15);
+
+        // Advance to Title frame 246 (15 + 231): full 231-frame cycle wraps and sp_pal1 dims again.
+        for _ in 0..121 {
+            session.step(Pad::EMPTY);
+        }
+        assert_eq!(session.startup().title_frames(), Some(246));
+        let p246 = session.compose_ppu().expect("title composes");
+        assert_eq!(p246.palette_ram[17..20], [0x11, 0x21, 0x30]);
+        assert_eq!(p246.palette_ram[21], 0x05);
+        assert_eq!(p246.palette_ram[23], 0x16);
     }
 
     #[test]

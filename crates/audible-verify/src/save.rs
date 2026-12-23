@@ -28,13 +28,12 @@ pub enum SaveRamMismatch {
         actual: usize,
     },
     /// First differing byte offset in the 8 KiB SRAM image.
+    ///
+    /// Raw save-RAM byte values are omitted so private save data cannot leak
+    /// into logs or error diagnostics.
     Byte {
         /// Zero-based offset (`0..8192`, corresponding to `$6000 + offset`).
         offset: usize,
-        /// Reference byte.
-        expected: u8,
-        /// Candidate byte.
-        actual: u8,
     },
     /// Optional [`SaveClassifier`] startup classification differed.
     Classification {
@@ -61,13 +60,9 @@ impl fmt::Display for SaveRamMismatch {
                     "save RAM length mismatch: expected {expected} bytes, actual {actual} bytes"
                 )
             }
-            Self::Byte {
-                offset,
-                expected,
-                actual,
-            } => write!(
+            Self::Byte { offset } => write!(
                 f,
-                "save RAM mismatch at offset {offset:#06x} (${:04x}): expected {expected:#04x}, actual {actual:#04x}",
+                "save RAM byte mismatch at offset {offset:#06x} (${:04x})",
                 0x6000 + offset
             ),
             Self::Classification { expected, actual } => write!(
@@ -101,11 +96,7 @@ pub fn compare_save_ram(expected: Option<&[u8]>, actual: Option<&[u8]>) -> Optio
                 });
             }
             if let Some(offset) = exp.iter().zip(act).position(|(a, b)| a != b) {
-                return Some(SaveRamMismatch::Byte {
-                    offset,
-                    expected: exp[offset],
-                    actual: act[offset],
-                });
+                return Some(SaveRamMismatch::Byte { offset });
             }
             None
         }

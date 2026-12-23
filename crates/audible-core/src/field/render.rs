@@ -49,7 +49,7 @@ impl MatchState {
             let kit = self.kit(a.side);
             let px = self.yard_to_px_x(a.x);
             let py = Self::yard_to_px_y(a.y);
-            let is_ctrl = self.control.is_human(a.side) && idx == self.user_actor;
+            let is_ctrl = self.is_controlled_actor(idx, a.side);
             let is_target = matches!(
                 self.phase,
                 MatchPhase::LivePlay {
@@ -307,6 +307,10 @@ impl MatchState {
             && a.side == side
         {
             a.roster_slot
+        } else if let Some(a) = self.actors.get(self.defense_user_actor)
+            && a.side == side
+        {
+            a.roster_slot
         } else if side == TeamSide::Away {
             0
         } else {
@@ -555,7 +559,7 @@ impl MatchState {
         fb.fill_rect(8, 206, 10, 2, pink);
 
         // 2x4 green play diagram cards (`x = 20..244`, 4 cols x 56px, 2 rows x 84px)
-        let human_off = self.control.is_human(offense);
+        let human_off = self.control.calls_plays(offense);
         let active = if human_off { cursor } else { defense_call };
         let carrier_name: String = self
             .team(offense)

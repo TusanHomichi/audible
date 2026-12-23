@@ -241,9 +241,14 @@ impl PpuSnapshot {
 }
 
 fn normalized_palette_byte(ram: &[u8; 32], index: usize) -> u8 {
-    // On real 2C02 hardware, sprite indices 16/20/24/28 mirror BG indices 0/4/8/12,
-    // and transparent indices 4/8/12 are not rendered (backdrop comes from index 0).
-    let effective = if index.is_multiple_of(4) { 0 } else { index };
+    // On real 2C02 hardware, sprite indices `$3F10/$3F14/$3F18/$3F1C` mirror
+    // BG indices `$3F00/$3F04/$3F08/$3F0C`, while `$3F04/$3F08/$3F0C` remain
+    // distinct hardware palette RAM cells.
+    let effective = if index >= 16 && index.is_multiple_of(4) {
+        index - 16
+    } else {
+        index
+    };
     ram[effective] & 0x3F
 }
 
