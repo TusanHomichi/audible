@@ -10,14 +10,15 @@ use crate::league::TeamData;
 use crate::ppu::{FrameBuffer, NES_WIDTH, nes_color};
 
 impl MatchState {
-    /// Renders the active match frame into the `256 x 240` NES framebuffer.
-    pub fn render(&self, fb: &mut FrameBuffer) {
+    /// Renders the active match frame into the `256 x 240` NES framebuffer,
+    /// compositing mounted `chr_banks` tiles when a content pack supplies them.
+    pub fn render(&self, fb: &mut FrameBuffer, chr_banks: &[u8]) {
         if matches!(self.phase, MatchPhase::FinalScore) {
             self.render_final_score(fb);
             return;
         }
         if matches!(self.phase, MatchPhase::CoinToss { .. }) {
-            self.render_coin_toss(fb);
+            self.render_coin_toss(fb, chr_banks);
             return;
         }
         if let MatchPhase::PlayCall {
@@ -38,7 +39,7 @@ impl MatchState {
         self.render_crowd_strip(fb);
 
         // 3. Solid `$1A` green scrolling 120-yard field (`y = 48..224`)
-        self.render_field(fb);
+        self.render_field(fb, chr_banks);
 
         // 4. All 22 players sorted by Y coordinate (classic NES OAM painter order)
         let mut order: Vec<usize> = (0..self.actors.len()).collect();
@@ -131,7 +132,7 @@ impl MatchState {
         }
     }
 
-    fn render_coin_toss(&self, fb: &mut FrameBuffer) {
+    fn render_coin_toss(&self, fb: &mut FrameBuffer, chr_banks: &[u8]) {
         // Authentic 12/13/14 split stadium coin toss screen!
         let sky = nes_color(0x21);
         let white = nes_color(0x30);
@@ -155,6 +156,11 @@ impl MatchState {
         fb.fill_rect(0, 58, NES_WIDTH as i32, 3, white);
         fb.fill_rect(112, 48, 32, 16, black);
         fb.stroke_rect(112, 48, 32, 16, white);
+        if !chr_banks.is_empty() {
+            let pal = [black, nes_color(0x28), nes_color(0x25), white];
+            fb.blit_chr_tile(chr_banks, 0, 0, 120, 52, pal, false, false);
+            fb.blit_chr_tile(chr_banks, 0, 1, 128, 52, pal, false, false);
+        }
         // Flag poles above stadium scoreboard
         for fx in [116, 124, 132, 140] {
             fb.fill_rect(fx, 40, 1, 8, black);
@@ -334,7 +340,7 @@ impl MatchState {
         }
     }
 
-    fn render_field(&self, fb: &mut FrameBuffer) {
+    fn render_field(&self, fb: &mut FrameBuffer, chr_banks: &[u8]) {
         let turf = nes_color(0x1A);
         let white = nes_color(0x30);
         let blue = nes_color(0x11);
@@ -346,24 +352,56 @@ impl MatchState {
         let ez_l0 = self.yard_to_px_x(0.0);
         let ez_l1 = self.yard_to_px_x(LEFT_GOAL_X);
         if ez_l1 > 0 {
-            fb.fill_rect(
-                ez_l0,
-                FIELD_TOP_PX,
-                ez_l1 - ez_l0,
-                FIELD_HEIGHT_PX,
-                nes_color(self.away.uniform.home.jersey),
-            );
+            let bg = nes_color(self.away.uniform.home.jersey);
+            fb.fill_rect(ez_l0, FIELD_TOP_PX, ez_l1 - ez_l0, FIELD_HEIGHT_PX, bg);
+            if !chr_banks.is_empty() {
+                let bank = usize::from(self.away.id) % 16;
+                let pal = [
+                    bg,
+                    nes_color(self.away.uniform.home.pants),
+                    white,
+                    nes_color(0x28),
+                ];
+                let cx = ez_l0 + (ez_l1 - ez_l0) / 2 - 8;
+                let cy = FIELD_TOP_PX + FIELD_HEIGHT_PX / 2 - 8;
+                fb.blit_chr_tile(chr_banks, bank, 0, cx, cy, pal, false, false);
+                fb.blit_chr_tile(chr_banks, bank, 1, cx + 8, cy, pal, false, false);
+                fb.blit_chr_tile(chr_banks, bank, 16, cx, cy + 8, pal, false, false);
+                fb.blit_chr_tile(chr_banks, bank, 17, cx + 8, cy + 8, pal, false, false);
+            }
         }
         let ez_r0 = self.yard_to_px_x(RIGHT_GOAL_X);
         let ez_r1 = self.yard_to_px_x(120.0);
         if ez_r0 < NES_WIDTH as i32 {
-            fb.fill_rect(
-                ez_r0,
-                FIELD_TOP_PX,
-                ez_r1 - ez_r0,
-                FIELD_HEIGHT_PX,
-                nes_color(self.home.uniform.home.jersey),
-            );
+            let bg = nes_color(self.home.uniform.home.jersey);
+            fb.fill_rect(ez_r0, FIELD_TOP_PX, ez_r1 - ez_r0, FIELD_HEIGHT_PX, bg);
+            if !chr_banks.is_empty() {
+                let bank = usize::from(self.home.id) % 16;
+                let pal = [
+                    bg,
+                    nes_color(self.home.uniform.home.pants),
+                    white,
+                    nes_color(0x28),
+                ];
+                let cx = ez_r0 + (ez_r1 - ez_r0) / 2 - 8;
+                let cy = FIELD_TOP_PX + FIELD_HEIGHT_PX / 2 - 8;
+                fb.blit_chr_tile(chr_banks, bank, 0, cx, cy, pal, false, false);
+                fb.blit_chr_tile(chr_banks, bank, 1, cx + 8, cy, pal, false, false);
+                fb.blit_chr_tile(chr_banks, bank, 16, cx, cy + 8, pal, false, false);
+                fb.blit_chr_tile(chr_banks, bank, 17, cx + 8, cy + 8, pal, false, false);
+            }
+        }
+        // Midfield 50-yard mounted CHR emblem when visible
+        if !chr_banks.is_empty() {
+            let mid_x = self.yard_to_px_x(60.0);
+            if mid_x > -16 && mid_x < NES_WIDTH as i32 + 16 {
+                let pal = [turf, blue, white, nes_color(0x25)];
+                let cy = FIELD_TOP_PX + FIELD_HEIGHT_PX / 2 - 8;
+                fb.blit_chr_tile(chr_banks, 0, 0, mid_x - 8, cy, pal, false, false);
+                fb.blit_chr_tile(chr_banks, 0, 1, mid_x, cy, pal, false, false);
+                fb.blit_chr_tile(chr_banks, 0, 16, mid_x - 8, cy + 8, pal, false, false);
+                fb.blit_chr_tile(chr_banks, 0, 17, mid_x, cy + 8, pal, false, false);
+            }
         }
 
         // Top and bottom white sideline stripes

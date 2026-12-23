@@ -11,6 +11,7 @@ use audible_core::{
     AudioEvent, FrameBuffer, GameSession, LeagueData, NES_HEIGHT, NES_WIDTH, StartupCondition,
 };
 use audible_schema::{AspectMode, AudibleSettings, ScalingFilter};
+use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{ClearColorConfig, ScalingMode, Viewport};
 use bevy::prelude::*;
 use bevy::render::view::{DebandDither, Msaa, Tonemapping};
@@ -367,22 +368,26 @@ fn setup_shell_overlay(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) 
     let text_font = pixel_font.text_font(16.0);
     commands.insert_resource(pixel_font);
 
-    commands.spawn((
-        ShellOverlayCamera,
-        Camera2d,
-        Camera {
-            order: 10,
-            clear_color: ClearColorConfig::None,
-            ..default()
-        },
-        Msaa::Off,
-        Tonemapping::None,
-        DebandDither::Disabled,
-    ));
+    let overlay_cam = commands
+        .spawn((
+            ShellOverlayCamera,
+            Camera2d,
+            Camera {
+                order: 10,
+                clear_color: ClearColorConfig::None,
+                ..default()
+            },
+            RenderLayers::none(),
+            Msaa::Off,
+            Tonemapping::None,
+            DebandDither::Disabled,
+        ))
+        .id();
 
     commands
         .spawn((
             OverlayBackdrop,
+            UiTargetCamera(overlay_cam),
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(24.0),

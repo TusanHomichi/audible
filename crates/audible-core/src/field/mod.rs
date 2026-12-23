@@ -219,7 +219,7 @@ pub enum MatchPhase {
         /// Play frame counter.
         ticks: u16,
     },
-    /// 2x4 Tecmo-style playbook selection screen (4 Run + 4 Pass + Special Teams).
+    /// 2x4 classic playbook selection screen (4 Run + 4 Pass + Special Teams).
     PlayCall {
         /// Team on offense.
         offense: TeamSide,
@@ -318,8 +318,10 @@ pub struct MatchState {
     pub quarter: u8,
     /// Remaining quarter clock in seconds.
     pub clock_seconds: u16,
-    /// Sub-second frame accumulator (`0..60`).
+    /// Sub-second frame accumulator (`0..clock_rate`).
     clock_subticks: u8,
+    /// Frames per game-clock second (from [`LeagueData::clock_rate`], e.g. `16`).
+    clock_rate: u8,
     /// Quarter duration in seconds.
     quarter_duration: u16,
     /// Team currently on offense.
@@ -387,6 +389,7 @@ impl MatchState {
             quarter: 1,
             clock_seconds: league.quarter_seconds.max(60),
             clock_subticks: 0,
+            clock_rate: league.clock_rate.max(1),
             quarter_duration: league.quarter_seconds.max(60),
             possession: first_kicker.other(),
             first_half_kicker: first_kicker,
@@ -542,7 +545,7 @@ impl MatchState {
                 defense_call,
             } => {
                 if self.control.is_human(offense) {
-                    // Classic Tecmo direct play-call shortcut: hold D-pad direction + press A (Run 0..3) or B (Pass 4..7)!
+                    // Direct play-call shortcut: hold D-pad direction + press A (Run 0..3) or B (Pass 4..7)!
                     let direct_dir = if pad.contains(Pad::LEFT) {
                         Some(0u8)
                     } else if pad.contains(Pad::UP) {
@@ -712,8 +715,16 @@ impl MatchState {
                 }
                 let kick_now = if self.control.is_human(offense) {
                     pressed.contains(Pad::A)
+                } else if cpu_timer == 0 {
+                    let kicker = self.team(offense).player(if is_fg { 28 } else { 29 });
+                    let sweet_band = if is_pat {
+                        18
+                    } else {
+                        10 + i32::from(100u8.saturating_sub(kicker.kicking_ability) / 6)
+                    };
+                    (i32::from(meter) - 50).abs() <= sweet_band
                 } else {
-                    cpu_timer == 0
+                    false
                 };
                 cpu_timer = cpu_timer.saturating_sub(1);
                 if kick_now {
@@ -859,6 +870,121 @@ mod tests {
                 );
             }
             other => panic!("expected SACK banner, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cpu_qb_stays_in_pocket_and_throws_pass_while_human_b_cycles_without_diving() {
+        let league = LeagueData::minimal_default();
+        // S4: CPU QB drops back in pocket and actually throws forward pass
+        let mut cpu = MatchState::new(
+            &league,
+            league.teams[0].clone(),
+            league.teams[1].clone(),
+            ControlMode::CpuVsCpu,
+            99,
+        );
+        let mut audio = Vec::new();
+        cpu.los_x = LEFT_GOAL_X + 30.0;
+        cpu.first_down_x = cpu.los_x + 10.0;
+        cpu.spawn_scrimmage_formation(TeamSide::Away, 4);
+        cpu.snap_ball(TeamSide::Away, 4, false, &mut audio);
+
+        let mut threw = false;
+        for _ in 0..80 {
+            cpu.step(Pad::EMPTY, &mut audio);
+            if cpu.ball.in_flight && !cpu.ball.is_kick {
+                threw = true;
+                break;
+            }
+        }
+        assert!(threw, "CPU QB must stay in pocket and throw on pass plays");
+
+        // S6: Human pressing B while behind LOS cycles receiver without starting QB dive
+        let mut human = MatchState::new(
+            &league,
+            league.teams[0].clone(),
+            league.teams[1].clone(),
+            ControlMode::PlayerAway,
+            11,
+        );
+        human.los_x = LEFT_GOAL_X + 30.0;
+        human.first_down_x = human.los_x + 10.0;
+        human.spawn_scrimmage_formation(TeamSide::Away, 4);
+        human.snap_ball(TeamSide::Away, 4, false, &mut audio);
+        let before_target = human.pass_target;
+        human.step(Pad::B, &mut audio);
+        assert_ne!(human.pass_target, before_target, "B must cycle receiver");
+        assert_eq!(
+            human.actors[0].dive_timer, 0,
+            "B must not trigger a QB dive while behind the LOS"
+        );
+    }
+
+    #[test]
+    fn cpu_fg_and_pat_hit_sweet_spot_clock_uses_clock_rate_and_q1_preserves_kickoff() {
+        let mut league = LeagueData::minimal_default();
+        league.clock_rate = 16;
+        let mut m = MatchState::new(
+            &league,
+            league.teams[0].clone(),
+            league.teams[1].clone(),
+            ControlMode::CpuVsCpu,
+            5,
+        );
+        let mut audio = Vec::new();
+
+        // S7: clock ticks at league.clock_rate (16 frames/sec), not hardcoded 60
+        let start_secs = m.clock_seconds;
+        for _ in 0..16 {
+            m.advance_game_clock(&mut audio);
+        }
+        assert_eq!(m.clock_seconds, start_secs - 1);
+
+        // S5: CPU PAT from 3-yard line succeeds cleanly
+        m.finish_banner(
+            PostBannerAction::ExtraPoint {
+                offense: TeamSide::Away,
+            },
+            &mut audio,
+        );
+        let mut pat_good = None;
+        for _ in 0..120 {
+            m.step(Pad::EMPTY, &mut audio);
+            if let MatchPhase::KickFlight {
+                is_pat: true, good, ..
+            } = m.phase
+            {
+                pat_good = Some(good);
+                break;
+            }
+        }
+        assert_eq!(
+            pat_good,
+            Some(true),
+            "CPU PAT should release in sweet spot and succeed"
+        );
+
+        // S8: Q1 expiration during pending Kickoff preserves Kickoff across END OF QUARTER
+        m.quarter = 1;
+        m.clock_seconds = 0;
+        m.finish_banner(
+            PostBannerAction::Kickoff {
+                kicking_side: TeamSide::Away,
+            },
+            &mut audio,
+        );
+        match &m.phase {
+            MatchPhase::Banner { title, next, .. } => {
+                assert_eq!(title, "END OF QUARTER");
+                assert_eq!(
+                    *next,
+                    PostBannerAction::Kickoff {
+                        kicking_side: TeamSide::Away
+                    }
+                );
+            }
+            other => panic!("expected END OF QUARTER banner preserving Kickoff, got {other:?}"),
         }
     }
 }

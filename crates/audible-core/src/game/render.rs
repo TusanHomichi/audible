@@ -49,7 +49,7 @@ impl GameSession {
                 slot_cursor,
                 show_playbook,
             } => self.render_team_data(fb, *team_idx, *slot_cursor, *show_playbook),
-            GameScreen::Match { state, .. } => state.render(fb),
+            GameScreen::Match { state, .. } => state.render(fb, &self.league.chr_banks),
         }
     }
 
@@ -68,7 +68,7 @@ impl GameSession {
                 }
                 fb.draw_rounded_box(32, 74, 192, 82, nes_color(0x11), nes_color(0x30));
                 fb.draw_text_centered(90, "AUDIBLE", nes_color(0x25));
-                fb.draw_text_centered(108, "CLEAN-ROOM NES FOOTBALL", nes_color(0x30));
+                fb.draw_text_centered(108, "CLEAN-ROOM 8-BIT FOOTBALL", nes_color(0x30));
                 fb.draw_text_centered(
                     126,
                     &format!("{} SEASON  RP2A03", self.league.year),
@@ -91,10 +91,10 @@ impl GameSession {
                         fb.set_pixel(sx + 2, sy, nes_color(0x30));
                     }
                 }
-                fb.draw_text_centered(34, "AUDIBLE", nes_color(0x25));
+                fb.draw_text_centered(34, "CLEAN-ROOM 8-BIT", nes_color(0x25));
                 // Double-sized crisp NES title banner (centered at 12px/char)
-                draw_scaled_text_2x(fb, 99, 56, "SUPER", nes_color(0x30));
-                draw_scaled_text_2x(fb, 105, 92, "BOWL", nes_color(0x30));
+                draw_scaled_text_2x(fb, 87, 56, "AUDIBLE", nes_color(0x30));
+                draw_scaled_text_2x(fb, 81, 92, "FOOTBALL", nes_color(0x30));
 
                 // *** START GAME *** row matching 02_title y=144
                 let blink = (self.frame / 20).is_multiple_of(2);
@@ -121,7 +121,7 @@ impl GameSession {
                     &format!("{} LEAGUE  MIT CLEAN-ROOM", self.league.year),
                     nes_color(0x30),
                 );
-                fb.draw_text_centered(212, "NES 256X240  RP2A03 APU", nes_color(0x21));
+                fb.draw_text_centered(212, "256X240  RP2A03 APU", nes_color(0x21));
             }
             StartStage::Menu | StartStage::Selected { .. } => {
                 self.render_main_menu_backdrop(fb, true);
@@ -138,7 +138,7 @@ impl GameSession {
 
         // Top header matching 03_main_menu (y=14..48, centered at 12px/char)
         draw_scaled_text_2x(fb, 87, 14, "AUDIBLE", pink);
-        fb.draw_text_centered(38, "SUPER BOWL", white);
+        fb.draw_text_centered(38, "GRIDIRON LEAGUE", white);
 
         // Rounded white single-line box with year header embedded in top border (x=34..150, y=68..150)
         fb.draw_rounded_box(34, 68, 116, 82, blue, white);
@@ -159,7 +159,7 @@ impl GameSession {
         }
 
         // Clean-room league crest shield on right side (x=176..224, y=68..136)
-        draw_league_crest(fb, 176, 68);
+        draw_league_crest(fb, 176, 68, &self.league.chr_banks);
 
         fb.draw_text_centered(216, "UP/DOWN: MOVE  A: SELECT  F1: HELP", white);
     }
@@ -329,6 +329,14 @@ impl GameSession {
         let team = &self.league.teams[team_idx];
         let kit = team.uniform.home;
         fb.draw_mini_helmet(18, 16, nes_color(kit.jersey), nes_color(kit.pants));
+        if !self.league.chr_banks.is_empty() {
+            let pal = [blue, nes_color(kit.jersey), nes_color(kit.pants), white];
+            let bank = team_idx % 16;
+            fb.blit_chr_tile(&self.league.chr_banks, bank, 0, 224, 14, pal, false, false);
+            fb.blit_chr_tile(&self.league.chr_banks, bank, 1, 232, 14, pal, false, false);
+            fb.blit_chr_tile(&self.league.chr_banks, bank, 16, 224, 22, pal, false, false);
+            fb.blit_chr_tile(&self.league.chr_banks, bank, 17, 232, 22, pal, false, false);
+        }
         fb.draw_text_centered(
             18,
             &format!("< {} ({}/{}) >", team.name, team_idx + 1, LEAGUE_TEAMS),
@@ -405,11 +413,13 @@ fn draw_scaled_text_2x(fb: &mut FrameBuffer, x: i32, y: i32, text: &str, color: 
     }
 }
 
-/// Draws a clean-room football crest shield on the right side of the main menu.
-fn draw_league_crest(fb: &mut FrameBuffer, x: i32, y: i32) {
+/// Draws a clean-room football crest shield on the right side of the main menu,
+/// compositing mounted CHR tiles when a content pack supplies CHR banks.
+fn draw_league_crest(fb: &mut FrameBuffer, x: i32, y: i32, chr_banks: &[u8]) {
     let white = nes_color(0x30);
     let blue = nes_color(0x11);
     let pink = nes_color(0x25);
+    let gold = nes_color(0x28);
     let black = nes_color(0x0F);
 
     // Drop shadow
@@ -428,6 +438,14 @@ fn draw_league_crest(fb: &mut FrameBuffer, x: i32, y: i32) {
     for (sx, sy) in [(6, 10), (12, 10), (32, 10), (38, 10), (6, 18), (38, 18)] {
         fb.fill_rect(x + sx, y + sy, 2, 2, white);
     }
-    // Bold clean-room "ASB" lettering in lower shield
-    fb.draw_text(x + 13, y + 34, "ASB", pink);
+    if !chr_banks.is_empty() {
+        let pal = [white, blue, pink, gold];
+        fb.blit_chr_tile(chr_banks, 0, 0, x + 14, y + 29, pal, false, false);
+        fb.blit_chr_tile(chr_banks, 0, 1, x + 22, y + 29, pal, false, false);
+        fb.blit_chr_tile(chr_banks, 0, 16, x + 14, y + 37, pal, false, false);
+        fb.blit_chr_tile(chr_banks, 0, 17, x + 22, y + 37, pal, false, false);
+    } else {
+        // Bold clean-room "AUD" lettering when no CHR pack is mounted
+        fb.draw_text(x + 13, y + 34, "AUD", pink);
+    }
 }

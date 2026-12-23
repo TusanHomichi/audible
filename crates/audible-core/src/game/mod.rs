@@ -1,5 +1,5 @@
 //! Top-level deterministic 60 Hz [`GameSession`] uniting Audible's verified
-//! [`crate::StartMachine`] startup sequence with Preseason, Season, Pro Bowl,
+//! [`crate::StartMachine`] startup sequence with Preseason, Season, All-Star,
 //! Team Data, and live on-field football gameplay.
 
 use crate::audio::{AudioEvent, MusicTrack, SfxCue};
@@ -10,7 +10,7 @@ mod render;
 use crate::start::{StartEvent, StartMachine, StartStage, StartupCondition};
 
 pub(super) const MAIN_MENU_LABELS: [&str; 4] =
-    ["PRESEASON", "SEASON GAME", "PRO BOWL", "TEAM DATA"];
+    ["PRESEASON", "SEASON GAME", "ALL-STAR", "TEAM DATA"];
 
 /// Season standings record for one team.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -232,7 +232,7 @@ impl GameSession {
                 };
             }
             2 => {
-                // Pro Bowl: Conference 0 All-Stars vs Conference 1 All-Stars
+                // All-Star: Conference 0 All-Stars vs Conference 1 All-Stars
                 let away = self.league.build_all_star_team(0);
                 let home = self.league.build_all_star_team(1);
                 let match_state = MatchState::new(
@@ -419,20 +419,14 @@ impl GameSession {
             self.emit_sfx(SfxCue::CursorMove);
         } else if pressed.contains(Pad::SELECT) && games_in_week > 0 {
             // Simulate all unplayed games in the current week deterministically!
-            for g in 0..games_in_week {
-                if results[week][g].is_none() {
-                    let pairing = self.league.schedule[week][g];
+            for slot in results[week].iter_mut().take(games_in_week) {
+                if slot.is_none() {
                     let (a_pts, h_pts) = self.sim_quick_score();
-                    results[week][g] = Some((a_pts, h_pts));
-                    record_standing(
-                        &mut standings,
-                        usize::from(pairing.away),
-                        usize::from(pairing.home),
-                        a_pts,
-                        h_pts,
-                    );
+                    *slot = Some((a_pts, h_pts));
                 }
             }
+            standings =
+                recompute_standings(&self.league.schedule, &results, self.league.teams.len());
             self.emit_sfx(SfxCue::Confirm);
         } else if pressed.intersects(Pad::A | Pad::START) && games_in_week > 0 {
             let pairing = self.league.schedule[week][game_cursor];
@@ -530,16 +524,12 @@ impl GameSession {
             self.emit_sfx(SfxCue::Confirm);
             if let Some((week, game_idx, mut ret)) = season_context {
                 let (a_pts, h_pts) = state.scores();
-                if ret.results[week][game_idx].is_none() {
-                    record_standing(
-                        &mut ret.standings,
-                        usize::from(state.away.id),
-                        usize::from(state.home.id),
-                        a_pts,
-                        h_pts,
-                    );
-                }
                 ret.results[week][game_idx] = Some((a_pts, h_pts));
+                ret.standings = recompute_standings(
+                    &self.league.schedule,
+                    &ret.results,
+                    self.league.teams.len(),
+                );
                 self.screen = GameScreen::SeasonHub {
                     week,
                     game_cursor: game_idx,
@@ -582,6 +572,28 @@ fn sanitize_dpad(pad: Pad) -> Pad {
         bits &= !Pad::RIGHT.to_serial_bits();
     }
     Pad::from_serial_bits(bits)
+}
+
+fn recompute_standings(
+    schedule: &[Vec<crate::league::ScheduleGame>],
+    results: &[Vec<Option<(u16, u16)>>],
+    team_count: usize,
+) -> Vec<Standing> {
+    let mut standings = vec![Standing::default(); team_count];
+    for (week_games, week_results) in schedule.iter().zip(results.iter()) {
+        for (game, score) in week_games.iter().zip(week_results.iter()) {
+            if let Some((a_pts, h_pts)) = *score {
+                record_standing(
+                    &mut standings,
+                    usize::from(game.away),
+                    usize::from(game.home),
+                    a_pts,
+                    h_pts,
+                );
+            }
+        }
+    }
+    standings
 }
 
 fn record_standing(standings: &mut [Standing], away: usize, home: usize, a_pts: u16, h_pts: u16) {
@@ -670,8 +682,8 @@ mod tests {
     }
 
     #[test]
-    fn season_pro_bowl_and_team_data_modes_are_reachable_from_verified_menu() {
-        for (choice, check) in [(1u8, "season"), (2u8, "pro_bowl"), (3u8, "team_data")] {
+    fn season_all_star_and_team_data_modes_are_reachable_from_verified_menu() {
+        for (choice, check) in [(1u8, "season"), (2u8, "all_star"), (3u8, "team_data")] {
             let mut s = GameSession::new(
                 LeagueData::minimal_default(),
                 StartupCondition::ValidExisting,
@@ -691,7 +703,7 @@ mod tests {
                         assert!(results[0].iter().all(Option::is_some));
                     }
                 }
-                "pro_bowl" => {
+                "all_star" => {
                     assert!(matches!(
                         s.screen(),
                         GameScreen::Match { state, .. } if matches!(state.phase, MatchPhase::CoinToss { .. })
@@ -715,5 +727,68 @@ mod tests {
             s.render(&mut fb);
             assert!(fb.as_rgb24().iter().any(|&px| px != 0));
         }
+    }
+
+    #[test]
+    fn mounted_chr_banks_affect_rendered_menu_and_match_frames() {
+        let mut league_a = LeagueData::minimal_default();
+        league_a.chr_banks = vec![0x00; 16 * 8192];
+        let mut league_b = LeagueData::minimal_default();
+        league_b.chr_banks = vec![0xFF; 16 * 8192];
+
+        let mut sa = GameSession::new(league_a, StartupCondition::ValidExisting);
+        let mut sb = GameSession::new(league_b, StartupCondition::ValidExisting);
+        boot_to_menu(&mut sa);
+        boot_to_menu(&mut sb);
+
+        let mut fba = FrameBuffer::new();
+        let mut fbb = FrameBuffer::new();
+        sa.render(&mut fba);
+        sb.render(&mut fbb);
+        assert_ne!(
+            fba.as_rgb24(),
+            fbb.as_rgb24(),
+            "mounted CHR bank changes must affect main menu rendering"
+        );
+
+        // Enter All-Star match (Coin Toss -> rendered with mounted CHR tiles)
+        for _ in 0..2 {
+            sa.step(Pad::DOWN);
+            sa.step(Pad::EMPTY);
+            sb.step(Pad::DOWN);
+            sb.step(Pad::EMPTY);
+        }
+        sa.step(Pad::A);
+        sb.step(Pad::A);
+        sa.render(&mut fba);
+        sb.render(&mut fbb);
+        assert_ne!(
+            fba.as_rgb24(),
+            fbb.as_rgb24(),
+            "mounted CHR bank changes must affect match rendering"
+        );
+    }
+
+    #[test]
+    fn recompute_standings_updates_when_completed_season_game_is_replayed() {
+        let league = LeagueData::minimal_default();
+        let mut results: Vec<Vec<Option<(u16, u16)>>> = league
+            .schedule
+            .iter()
+            .map(|w| vec![None; w.len()])
+            .collect();
+        let game = league.schedule[0][0];
+        results[0][0] = Some((21, 7));
+        let st1 = recompute_standings(&league.schedule, &results, league.teams.len());
+        assert_eq!(st1[usize::from(game.away)].wins, 1);
+        assert_eq!(st1[usize::from(game.home)].losses, 1);
+
+        // Replacing the same game's result flips W/L without double-counting
+        results[0][0] = Some((10, 24));
+        let st2 = recompute_standings(&league.schedule, &results, league.teams.len());
+        assert_eq!(st2[usize::from(game.away)].wins, 0);
+        assert_eq!(st2[usize::from(game.away)].losses, 1);
+        assert_eq!(st2[usize::from(game.home)].wins, 1);
+        assert_eq!(st2[usize::from(game.home)].losses, 0);
     }
 }

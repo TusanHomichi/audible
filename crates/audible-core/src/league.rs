@@ -240,7 +240,7 @@ pub struct LeagueData {
     pub pack_name: String,
     /// Season year from `season.json`.
     pub year: u16,
-    /// Quarter duration in game-clock seconds (standard NES Tecmo default: `300` = 5:00).
+    /// Quarter duration in game-clock seconds (standard NES default: `300` = 5:00).
     pub quarter_seconds: u16,
     /// Clock ticks per game-clock second (`season.json` `clock_rate`).
     pub clock_rate: u8,
@@ -301,9 +301,9 @@ impl LeagueData {
             roster.push(player);
         }
         let (code, name, jersey, pants) = if conf == 0 {
-            ("AFC", "CONF 1 STARS", 0x16, 0x30)
+            ("C1S", "CONF 1 STARS", 0x16, 0x30)
         } else {
-            ("NFC", "CONF 2 STARS", 0x12, 0x30)
+            ("C2S", "CONF 2 STARS", 0x12, 0x30)
         };
         TeamData {
             id: (LEAGUE_TEAMS + conf) as u8,

@@ -30,13 +30,17 @@ impl MatchState {
         if self.control.is_human(offense) {
             self.user_actor = carrier_idx;
             let (mut ix, iy) = dpad_vec(pad);
-            if pressed.contains(Pad::B) && self.actors[carrier_idx].dive_timer == 0 {
+            // B cycles pass receivers while behind the LOS on a pass play; never dive then.
+            if !in_pass_coverage
+                && pressed.contains(Pad::B)
+                && self.actors[carrier_idx].dive_timer == 0
+            {
                 self.actors[carrier_idx].dive_timer = 14;
                 if ix == 0.0 && iy == 0.0 {
                     ix = dir;
                 }
             }
-            if pad.contains(Pad::A) {
+            if !in_pass_coverage && pad.contains(Pad::A) {
                 boost = 1.12;
             }
             let a = &mut self.actors[carrier_idx];
@@ -56,6 +60,20 @@ impl MatchState {
             } else if a.vy.abs() > 0.005 {
                 a.anim_tick = a.anim_tick.wrapping_add(1);
             }
+        } else if in_pass_coverage && carrier_idx == 0 {
+            // CPU quarterback drops back in the pocket behind the LOS until throwing.
+            let cx = self.actors[0].x;
+            let cy = self.actors[0].y;
+            let pocket_x = (self.los_x - dir * 5.5).clamp(2.0, FIELD_LEN_YDS - 2.0);
+            let mut dodge_y = 0.0_f32;
+            for def in &self.actors[11..18] {
+                if dist2d(cx, cy, def.x, def.y) < 4.5 {
+                    dodge_y += if cy >= def.y { 1.0 } else { -1.0 };
+                }
+            }
+            let target_y = (FIELD_WID_YDS * 0.5 + dodge_y * 4.0).clamp(8.0, FIELD_WID_YDS - 8.0);
+            steer_toward(&mut self.actors[0], pocket_x, target_y, 0.72);
+            self.actors[0].facing_right = offense == TeamSide::Away;
         } else {
             // CPU carrier runs downfield and jukes nearest defender
             let cx = self.actors[carrier_idx].x;
@@ -586,8 +604,8 @@ impl MatchState {
     }
 
     pub(super) fn advance_game_clock(&mut self, audio: &mut Vec<AudioEvent>) {
-        self.clock_subticks += 1;
-        if self.clock_subticks < 60 {
+        self.clock_subticks = self.clock_subticks.saturating_add(1);
+        if self.clock_subticks < self.clock_rate.max(1) {
             return;
         }
         self.clock_subticks = 0;
@@ -599,7 +617,11 @@ impl MatchState {
         }
     }
 
-    fn check_quarter_rollover(&mut self, audio: &mut Vec<AudioEvent>) -> bool {
+    fn check_quarter_rollover(
+        &mut self,
+        after_rollover: PostBannerAction,
+        audio: &mut Vec<AudioEvent>,
+    ) -> bool {
         if self.clock_seconds > 0 {
             return false;
         }
@@ -639,16 +661,21 @@ impl MatchState {
         if self.quarter < 5 {
             self.quarter += 1;
             self.clock_seconds = self.quarter_duration;
-            let label = if self.quarter == 5 {
-                "OVERTIME!"
+            let (label, next_action) = if self.quarter == 5 {
+                (
+                    "OVERTIME!",
+                    PostBannerAction::Kickoff {
+                        kicking_side: self.first_half_kicker,
+                    },
+                )
             } else {
-                "END OF QUARTER"
+                ("END OF QUARTER", after_rollover)
             };
             self.enter_banner(
                 label,
                 &format!("STARTING Q{}", self.quarter.min(4)),
                 80,
-                PostBannerAction::PlayCall,
+                next_action,
                 audio,
             );
             return true;
@@ -661,12 +688,12 @@ impl MatchState {
     pub(super) fn finish_banner(&mut self, next: PostBannerAction, audio: &mut Vec<AudioEvent>) {
         match next {
             PostBannerAction::PlayCall => {
-                if !self.check_quarter_rollover(audio) {
+                if !self.check_quarter_rollover(PostBannerAction::PlayCall, audio) {
                     self.enter_play_call(self.possession, audio);
                 }
             }
             PostBannerAction::Kickoff { kicking_side } => {
-                if !self.check_quarter_rollover(audio) {
+                if !self.check_quarter_rollover(PostBannerAction::Kickoff { kicking_side }, audio) {
                     self.start_kickoff_meter(kicking_side, audio);
                 }
             }

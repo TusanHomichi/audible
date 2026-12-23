@@ -424,7 +424,7 @@ impl MatchState {
         let is_pass = self.play_for(offense, play_slot).is_pass;
         audio.push(AudioEvent::PlaySfx(SfxCue::Hike));
         if !is_pass {
-            // Instant handoff to RB1 (index 1) for classic Tecmo responsiveness.
+            // Instant handoff to RB1 (index 1) for responsive 8-bit running plays.
             self.ball.carrier = Some(1);
             if self.control.is_human(offense) {
                 self.user_actor = 1;
