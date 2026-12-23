@@ -461,16 +461,17 @@ pub fn chr() -> Vec<u8> {
 
 /// The sandbox manifest.
 pub fn manifest() -> Manifest {
-    Manifest {
-        id: "sandbox".into(),
-        name: "Audible Sandbox League".into(),
-        kind: "sandbox",
-        version: "0.1.0".into(),
-        authors: vec!["Audible contributors".into()],
-        description:
-            "An original fictional league (MIT) for building and testing without a cartridge."
-                .into(),
-    }
+    Manifest::try_new(
+        "sandbox",
+        "Audible Sandbox League",
+        "0.1.0",
+        kit_pack::PackKind::Sandbox,
+    )
+    .expect("built-in sandbox manifest is valid")
+    .with_authors(vec!["Audible contributors".into()])
+    .with_description(
+        "An original fictional league (MIT) for building and testing without a cartridge.",
+    )
 }
 
 /// Invented script addresses for every pool entry, so the sandbox league

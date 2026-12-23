@@ -198,16 +198,14 @@ impl IndexedFrame {
     #[must_use]
     pub fn render_diff_ppm(&self, actual: &Self, palette: &[[u8; 3]; 64]) -> Vec<u8> {
         let width = NES_WIDTH * 3;
-        let header = format!("P6\n{width} {NES_HEIGHT}\n255\n");
-        let mut out = Vec::with_capacity(header.len() + width * NES_HEIGHT * 3);
-        out.extend_from_slice(header.as_bytes());
+        let mut rgb = Vec::with_capacity(width * NES_HEIGHT * 3);
         for y in 0..NES_HEIGHT {
             let row = y * NES_WIDTH;
             for x in 0..NES_WIDTH {
-                out.extend_from_slice(&palette[(self.indices[row + x] & 0x3F) as usize]);
+                rgb.extend_from_slice(&palette[(self.indices[row + x] & 0x3F) as usize]);
             }
             for x in 0..NES_WIDTH {
-                out.extend_from_slice(&palette[(actual.indices[row + x] & 0x3F) as usize]);
+                rgb.extend_from_slice(&palette[(actual.indices[row + x] & 0x3F) as usize]);
             }
             for x in 0..NES_WIDTH {
                 let e = self.indices[row + x] & 0x3F;
@@ -215,13 +213,16 @@ impl IndexedFrame {
                 if e == a {
                     let [r, g, b] = palette[e as usize];
                     let luma = ((u16::from(r) + u16::from(g) + u16::from(b)) / 12) as u8;
-                    out.extend_from_slice(&[luma, luma, luma]);
+                    rgb.extend_from_slice(&[luma, luma, luma]);
                 } else {
-                    out.extend_from_slice(&[0xFF, 0x00, 0xFF]);
+                    rgb.extend_from_slice(&[0xFF, 0x00, 0xFF]);
                 }
             }
         }
-        out
+        kit_oracle::encode_ppm(
+            kit_oracle::Rgb24::new(width, NES_HEIGHT, &rgb)
+                .expect("side-by-side diff buffer matches width * height * 3"),
+        )
     }
 }
 

@@ -16,16 +16,13 @@ use audible_core::{
     StartupCondition,
 };
 use audible_verify::{Candidate, Mismatch, Observation};
-use bevy::camera::{ClearColorConfig, ScalingMode};
 use bevy::input::InputPlugin;
 use bevy::prelude::*;
-use bevy::render::view::{DebandDither, Msaa, Tonemapping};
-use bevy::sprite::SpriteAlphaMode;
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
 use kit_bevy_host::{
     AdapterReceipt, DEFAULT_FIXED_HZ, DisplayOutputTarget, HeadlessConfig, HostError,
-    KeyboardEdgeFeeder, OffscreenDriver, configure_headless_app, create_rgb_upload_image,
-    gpu_image_ready, upload_rgb24_to_rgba8_image,
+    KeyboardEdgeFeeder, OffscreenDriver, PixelDisplaySpec, configure_headless_app,
+    create_rgb_upload_image, gpu_image_ready, spawn_pixel_display, upload_rgb24_to_rgba8_image,
 };
 use kit_oracle::backend::{EmulatorBackend, Identity};
 
@@ -415,30 +412,19 @@ fn setup_probe_display(
     let (Some(surface), Some(target)) = (surface, target) else {
         return;
     };
-    let mut sprite = Sprite::from_image(surface.image.clone());
-    sprite.alpha_mode = SpriteAlphaMode::Opaque;
-    commands.spawn((sprite, Transform::IDENTITY));
-
     let (width, height) = target.size();
-    commands.spawn((
-        Camera2d,
-        Camera {
-            order: 0,
-            clear_color: ClearColorConfig::Custom(Color::BLACK),
-            ..default()
-        },
-        Msaa::Off,
-        Tonemapping::None,
-        DebandDither::Disabled,
-        Projection::Orthographic(OrthographicProjection {
-            scaling_mode: ScalingMode::Fixed {
-                width: width as f32,
-                height: height as f32,
-            },
-            ..OrthographicProjection::default_2d()
-        }),
-        target.render_target(),
-    ));
+    let (Some(w), Some(h)) = (
+        std::num::NonZeroU32::new(width),
+        std::num::NonZeroU32::new(height),
+    ) else {
+        return;
+    };
+    spawn_pixel_display(
+        &mut commands,
+        surface.image.clone(),
+        PixelDisplaySpec::new(w, h),
+        Some(&target),
+    );
 }
 
 fn step_start_machine(keys: Res<ButtonInput<KeyCode>>, mut state: ResMut<StartupHostState>) {
