@@ -6,7 +6,7 @@
 //! modes with H/V flip and behind-background priority), and MMC3 scanline
 //! splits for fixed HUD bars over scrolling playfields.
 
-use crate::ppu::{FrameBuffer, NES_HEIGHT, NES_WIDTH, nes_color};
+use crate::ppu::{FrameBuffer, NES_HEIGHT, NES_PALETTE, NES_PIXEL_COUNT, NES_WIDTH};
 
 /// Size of one 1 KiB MMC3 CHR bank in bytes (`64` 2bpp 8×8 tiles).
 pub const CHR_1K_BYTES: usize = 1024;
@@ -171,10 +171,30 @@ impl Ppu2C02 {
         }
     }
 
-    /// Renders the complete `256 x 240` NES 2C02 frame into `fb` using `chr_banks`.
+    /// Renders the complete `256 x 240` NES 2C02 frame into `fb` using
+    /// `chr_banks` and Audible's default NTSC [`NES_PALETTE`].
     pub fn render(&self, fb: &mut FrameBuffer, chr_banks: &[u8]) {
-        let bg0_rgb = nes_color(self.palette_ram[0]);
-        fb.clear(bg0_rgb);
+        self.render_with_palette(fb, chr_banks, &NES_PALETTE);
+    }
+
+    /// Renders the complete `256 x 240` NES 2C02 frame into `fb` using
+    /// `chr_banks` and a caller-supplied 64-entry 2C02 master RGB palette.
+    pub fn render_with_palette(
+        &self,
+        fb: &mut FrameBuffer,
+        chr_banks: &[u8],
+        palette: &[[u8; 3]; 64],
+    ) {
+        let mut indices = [0u8; NES_PIXEL_COUNT];
+        self.render_indexed(&mut indices, chr_banks);
+        fb.fill_from_indexed(&indices, palette);
+    }
+
+    /// Renders the complete `256 x 240` NES 2C02 frame as raw 6-bit 2C02
+    /// palette indices (`0x00..=0x3F`) prior to NTSC RGB lookup.
+    pub fn render_indexed(&self, indices: &mut [u8; NES_PIXEL_COUNT], chr_banks: &[u8]) {
+        let bg0 = self.palette_ram[0] & 0x3F;
+        indices.fill(bg0);
 
         if chr_banks.len() < CHR_1K_BYTES {
             return;
@@ -182,7 +202,7 @@ impl Ppu2C02 {
 
         let show_bg = (self.ppu_mask & 0x08) != 0;
         let show_sp = (self.ppu_mask & 0x10) != 0;
-        let mut bg_opaque = [false; NES_WIDTH * NES_HEIGHT];
+        let mut bg_opaque = [false; NES_PIXEL_COUNT];
 
         // 1. Background scanlines (respecting any MMC3 scanline split bands)
         if show_bg {
@@ -193,6 +213,7 @@ impl Ppu2C02 {
                 let world_y = (y + usize::from(scroll_y)) % 240;
                 let tile_row = world_y / 8;
                 let fine_y = world_y & 7;
+                let row_off = y * NES_WIDTH;
 
                 for x in 0..NES_WIDTH {
                     let world_x = (x + usize::from(scroll_x) + base_nt_x * 256) & 511;
@@ -215,9 +236,9 @@ impl Ppu2C02 {
                         let attr_byte = table[960 + (tile_row / 4) * 8 + (tile_col / 4)];
                         let shift = ((tile_row & 2) * 2) + (tile_col & 2);
                         let pal = usize::from((attr_byte >> shift) & 0x03);
-                        let nes_idx = self.palette_ram[pal * 4 + usize::from(ci)];
-                        fb.set_pixel(x as i32, y as i32, nes_color(nes_idx));
-                        bg_opaque[y * NES_WIDTH + x] = true;
+                        let nes_idx = self.palette_ram[pal * 4 + usize::from(ci)] & 0x3F;
+                        indices[row_off + x] = nes_idx;
+                        bg_opaque[row_off + x] = true;
                     }
                 }
             }
@@ -258,6 +279,7 @@ impl Ppu2C02 {
                     continue;
                 }
 
+                let row_off = y * NES_WIDTH;
                 let mut sp_claimed = [false; NES_WIDTH];
                 for &s in &line_sprites[..line_count] {
                     let sy0 = usize::from(self.oam[s * 4]) + 1;
@@ -292,9 +314,10 @@ impl Ppu2C02 {
                         );
                         if ci != 0 {
                             sp_claimed[x] = true;
-                            if !(behind_bg && bg_opaque[y * NES_WIDTH + x]) {
-                                let nes_idx = self.palette_ram[16 + pal * 4 + usize::from(ci)];
-                                fb.set_pixel(x as i32, y as i32, nes_color(nes_idx));
+                            if !(behind_bg && bg_opaque[row_off + x]) {
+                                let nes_idx =
+                                    self.palette_ram[16 + pal * 4 + usize::from(ci)] & 0x3F;
+                                indices[row_off + x] = nes_idx;
                             }
                         }
                     }
@@ -338,6 +361,7 @@ fn sample_chr_pixel(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ppu::nes_color;
 
     #[test]
     fn ppu2c02_renders_nametable_attributes_8x16_sprites_and_scanline_splits() {

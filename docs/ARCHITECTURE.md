@@ -219,3 +219,11 @@ menu interval in the trace before claiming menu coverage. The interval
 includes only active cursor checks from this call. A boot-only prefix can
 pass with no menu observations. An exit check does not verify the selected
 destination.
+
+Beyond startup RAM, `audible-verify` also provides lockstep verification
+modules for structural `Ppu2C02` hardware state (`VideoInspect`), 6-bit
+palette-indexed and `Rgb24` frames (`IndexedVideo` / `Video` + `FrameReceipt`),
+per-frame `$4000..=$4017` RP2A03 register write logs (`EventTrace`), 8 KiB
+`SaveRam`, `PatchRam`-seeded deterministic micro-scenarios, and two-emulator
+cross-checking; see [docs/ORACLE.md](ORACLE.md) for the out-of-tree adapter
+contract.

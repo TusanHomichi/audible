@@ -135,3 +135,38 @@ pub enum AudioEvent {
     /// Trigger a one-shot sound effect.
     PlaySfx(SfxCue),
 }
+
+/// First memory-mapped RP2A03 APU register address (`$4000`).
+pub const APU_REG_START: u16 = 0x4000;
+
+/// Last memory-mapped RP2A03 APU register address (`$4017`).
+pub const APU_REG_END: u16 = 0x4017;
+
+/// Single CPU write to a Ricoh RP2A03 APU register (`$4000..=$4013`, `$4015`,
+/// or `$4017`; excludes OAM DMA `$4014` and controller strobe `$4016`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ApuWrite {
+    /// 16-bit CPU bus address of the APU register.
+    pub addr: u16,
+    /// 8-bit value written to `addr`.
+    pub value: u8,
+}
+
+impl ApuWrite {
+    /// Returns `true` if `addr` is a writable RP2A03 APU register
+    /// (`$4000..=$4013`, `$4015`, or `$4017`).
+    #[must_use]
+    pub const fn is_apu_register(addr: u16) -> bool {
+        (addr >= APU_REG_START && addr <= 0x4013) || addr == 0x4015 || addr == APU_REG_END
+    }
+
+    /// Creates an [`ApuWrite`] if `addr` is a valid RP2A03 APU register.
+    #[must_use]
+    pub const fn new(addr: u16, value: u8) -> Option<Self> {
+        if Self::is_apu_register(addr) {
+            Some(Self { addr, value })
+        } else {
+            None
+        }
+    }
+}

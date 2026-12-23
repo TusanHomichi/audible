@@ -9,6 +9,7 @@
 pub mod apu;
 pub mod live;
 pub mod sequencer;
+pub mod trace;
 
 use std::sync::Arc;
 
@@ -18,6 +19,7 @@ use kit_pack::loader::Content;
 use kit_pack::source::RelPath;
 
 pub use apu::{AUDIO_SAMPLE_RATE, NesApu, nsf_stream, render_nsf_pcm, silent_nes_stream};
+pub use audible_core::ApuWrite;
 pub use kit_audio::{
     AudioError, DecodedPcm, ExternalMusicSource, PcmSampleSource, Source, StereoStream,
     decode_audio_bytes, decode_audio_file,
@@ -29,6 +31,7 @@ pub use rp2a03::{
     Apu, ApuChannelSnapshot, NsfError, NsfFile, NsfPlayer, OutputFilter, Region, ResampleMode,
     Rp2a03,
 };
+pub use trace::{MAX_INIT_CYCLES, MAX_PLAY_CYCLES, NsfFrameTrace, NsfRegisterTracer, TraceError};
 
 /// Effective linear gains (`0.0..=1.0`) derived from [`AudioSettings`].
 #[derive(Debug, Clone, Copy, PartialEq)]
