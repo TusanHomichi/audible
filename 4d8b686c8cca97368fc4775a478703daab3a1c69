@@ -1,0 +1,85 @@
+{
+  "conary": "note v1",
+  "change": "6ashkhzp2we9vdpeg2dv5edqx5",
+  "repo": {
+    "owner": "TusanHomichi",
+    "name": "audible"
+  },
+  "pr": 25,
+  "url": "https://github.com/TusanHomichi/audible/pull/25",
+  "summary": "client: add playable Bevy NES game with RP2A03 audio and 1:1 defaults",
+  "task": null,
+  "author": {
+    "kind": "agent",
+    "login": "TusanHomichi",
+    "id": 41281403,
+    "session": null
+  },
+  "landing": {
+    "revision": "eb1db69535c529bad1aaa369079c731ddb0ca9878ebc4123d678ed216810e015",
+    "before": "fe3e4a2c5bbe1c8bbde33ea6bd2478b7564d3a50",
+    "after": "4d8b686c8cca97368fc4775a478703daab3a1c69",
+    "by": {
+      "kind": "merge",
+      "login": "TusanHomichi",
+      "id": 41281403
+    },
+    "at": 1797991975000
+  },
+  "evidence": [
+    {
+      "kind": "ci",
+      "check": "attest / attest",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51224402769/job/158225309750"
+    },
+    {
+      "kind": "ci",
+      "check": "changes",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51224402769/job/158222028894"
+    },
+    {
+      "kind": "ci",
+      "check": "links",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51224402769/job/158222028763"
+    },
+    {
+      "kind": "ci",
+      "check": "rust",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51224402769/job/158222028139"
+    },
+    {
+      "kind": "ci",
+      "check": "house",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51224402164/job/158222026614"
+    },
+    {
+      "kind": "ci",
+      "check": "house/title (#25)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51224402164"
+    },
+    {
+      "kind": "ci",
+      "check": "house/file-size (#25)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51224402164"
+    },
+    {
+      "kind": "ci",
+      "check": "house/branch (#25)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51224402164"
+    },
+    {
+      "kind": "ci",
+      "check": "house/mention (#25)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51224402164"
+    }
+  ]
+}
