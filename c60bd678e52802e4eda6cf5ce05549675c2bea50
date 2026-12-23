@@ -1,0 +1,85 @@
+{
+  "conary": "note v1",
+  "change": "0xsxv6cm29gthyrgb6mw8nc9vg",
+  "repo": {
+    "owner": "TusanHomichi",
+    "name": "audible"
+  },
+  "pr": 28,
+  "url": "https://github.com/TusanHomichi/audible/pull/28",
+  "summary": "core: match 2C02 negative vertical scroll and retail menu layout parity",
+  "task": null,
+  "author": {
+    "kind": "agent",
+    "login": "TusanHomichi",
+    "id": 41281403,
+    "session": null
+  },
+  "landing": {
+    "revision": "9221823dcaf9d49850706011e4874a86aced85a596ea3e2e6bc6f04f10afdeaf",
+    "before": "b515fe6a3685902ff4db38db20f19a77fa7be0bc",
+    "after": "c60bd678e52802e4eda6cf5ce05549675c2bea50",
+    "by": {
+      "kind": "merge",
+      "login": "TusanHomichi",
+      "id": 41281403
+    },
+    "at": 1798006140000
+  },
+  "evidence": [
+    {
+      "kind": "ci",
+      "check": "changes",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51261645034/job/158344904863"
+    },
+    {
+      "kind": "ci",
+      "check": "links",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51261645034/job/158344904437"
+    },
+    {
+      "kind": "ci",
+      "check": "house",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51261644366/job/158344901549"
+    },
+    {
+      "kind": "ci",
+      "check": "house/title (#28)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51261644366"
+    },
+    {
+      "kind": "ci",
+      "check": "house/file-size (#28)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51261644366"
+    },
+    {
+      "kind": "ci",
+      "check": "house/branch (#28)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51261644366"
+    },
+    {
+      "kind": "ci",
+      "check": "house/mention (#28)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51261644366"
+    },
+    {
+      "kind": "ci",
+      "check": "attest / attest",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51261645034/job/158348109908"
+    },
+    {
+      "kind": "ci",
+      "check": "rust",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51261645034/job/158344905000"
+    }
+  ]
+}
