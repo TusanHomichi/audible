@@ -174,7 +174,7 @@ pub fn compare_frame_writes(
     None
 }
 
-fn normalize_writes(writes: &[ApuWrite], opts: ApuTraceOptions) -> Vec<ApuWrite> {
+pub(crate) fn normalize_writes(writes: &[ApuWrite], opts: ApuTraceOptions) -> Vec<ApuWrite> {
     let filtered = writes.iter().copied().filter(|&w| opts.filter.accepts(w));
     if !opts.final_register_state_only {
         return filtered.collect();

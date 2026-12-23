@@ -1,17 +1,15 @@
 //! Clean-room per-frame `$4000..=$4017` RP2A03 APU register write tracer for
 //! `.nsf` and `.nsfe` soundtracks.
 //!
-//! Runs the soundtrack's 6502 `INIT` and `PLAY` routines on [`rp2a03::Cpu6502`]
-//! with exact NSF `$5FF8..=$5FFF` bankswitching and live [`rp2a03::Apu`] status
-//! tracking, recording every ordered [`ApuWrite`] emitted per frame so extracted
-//! retail soundtracks can be compared register-for-register against an NES
-//! oracle (`EventTrace`).
+//! Delegates directly to [`rp2a03::NsfPlayer::select_track_traced`] and
+//! [`rp2a03::NsfPlayer::step_play_frame_traced`] so traced runs share the exact
+//! NSF/NSFE bus, `$5FF6..=$5FFF` bankswitching, expansion audio, and DMC DMA
+//! memory reader used for live playback.
 
 use std::fmt;
 
 use audible_core::ApuWrite;
-use rp2a03::cpu6502::{Bus6502, Cpu6502, FLAG_I, FLAG_U};
-use rp2a03::{Apu, NsfError, NsfFile, Region};
+use rp2a03::{NsfError, NsfFile, NsfPlayer};
 
 /// Maximum 6502 CPU cycles permitted during a single NSF `INIT` call.
 pub const MAX_INIT_CYCLES: u32 = 1_000_000;
@@ -67,165 +65,14 @@ pub struct NsfFrameTrace {
     pub writes: Vec<ApuWrite>,
     /// Total 6502 CPU cycles executed before `RTS`.
     pub cycles: u32,
-    /// Number of `$5FF8..=$5FFF` NSF bankswitch writes performed during this call.
+    /// Number of `$5FF6..=$5FFF` NSF bankswitch writes performed during this call.
     pub bank_switches: u32,
 }
 
-struct TracerBus<'a> {
-    ram: [u8; 2048],
-    wram: [u8; 8192],
-    prg: [[u8; 4096]; 8],
-    banks: [u8; 8],
-    bankswitched: bool,
-    rom: &'a [u8],
-    trampoline: [u8; 8],
-    open_bus: u8,
-    apu: Apu,
-    writes: Vec<ApuWrite>,
-    bank_switches: u32,
-}
-
-impl<'a> TracerBus<'a> {
-    fn new(file: &NsfFile<'a>) -> Self {
-        let [ilo, ihi] = file.init_addr.to_le_bytes();
-        let [plo, phi] = file.play_addr.to_le_bytes();
-        Self {
-            ram: [0; 2048],
-            wram: [0; 8192],
-            prg: [[0; 4096]; 8],
-            banks: file.bank_init,
-            bankswitched: file.is_bankswitched(),
-            rom: file.data,
-            trampoline: [0x20, ilo, ihi, 0x02, 0x20, plo, phi, 0x02],
-            open_bus: 0,
-            apu: Apu::new(file.region),
-            writes: Vec::new(),
-            bank_switches: 0,
-        }
-    }
-
-    fn load_prg_bank(&mut self, slot: usize, bank: u8) {
-        self.banks[slot] = bank;
-        let start = usize::from(bank) * 4096;
-        self.prg[slot].fill(0);
-        if start < self.rom.len() {
-            let n = (self.rom.len() - start).min(4096);
-            self.prg[slot][..n].copy_from_slice(&self.rom[start..start + n]);
-        }
-    }
-
-    fn reset_memory(&mut self, file: &NsfFile<'a>) {
-        self.ram.fill(0);
-        self.wram.fill(0);
-        self.banks = file.bank_init;
-        self.writes.clear();
-        self.bank_switches = 0;
-
-        if self.bankswitched {
-            for slot in 0..8 {
-                self.load_prg_bank(slot, self.banks[slot]);
-            }
-        } else {
-            for bank in &mut self.prg {
-                bank.fill(0);
-            }
-            if file.load_addr < 0x8000 {
-                let start = usize::from(file.load_addr.saturating_sub(0x6000));
-                let wram_len = file.data.len().min(8192usize.saturating_sub(start));
-                self.wram[start..start + wram_len].copy_from_slice(&file.data[..wram_len]);
-                let rest = &file.data[wram_len..];
-                let mut copied = 0usize;
-                for dst_bank in &mut self.prg {
-                    if copied >= rest.len() {
-                        break;
-                    }
-                    let n = (rest.len() - copied).min(4096);
-                    dst_bank[..n].copy_from_slice(&rest[copied..copied + n]);
-                    copied += n;
-                }
-            } else {
-                let start = usize::from(file.load_addr - 0x8000);
-                let mut src_off = 0usize;
-                for (slot, dst_bank) in self.prg.iter_mut().enumerate() {
-                    let slot_start = slot * 4096;
-                    let slot_end = slot_start + 4096;
-                    if slot_end <= start || src_off >= file.data.len() {
-                        continue;
-                    }
-                    let dst_off = start.saturating_sub(slot_start);
-                    let avail = (file.data.len() - src_off).min(4096 - dst_off);
-                    dst_bank[dst_off..dst_off + avail]
-                        .copy_from_slice(&file.data[src_off..src_off + avail]);
-                    src_off += avail;
-                }
-            }
-        }
-
-        // Standard NSF pre-INIT APU state (not recorded as driver writes).
-        self.apu.reset();
-        let mut zero_dma = |_: u16| 0u8;
-        for reg in 0x4000..=0x4013u16 {
-            self.apu.write_register(reg, 0, &mut zero_dma);
-        }
-        self.apu.write_register(0x4015, 0x00, &mut zero_dma);
-        self.apu.write_register(0x4015, 0x0F, &mut zero_dma);
-        self.apu.write_register(0x4017, 0x40, &mut zero_dma);
-    }
-
-    fn read_prg(&self, addr: u16) -> u8 {
-        let slot = usize::from((addr >> 12) & 7);
-        let off = usize::from(addr & 0x0FFF);
-        self.prg[slot][off]
-    }
-}
-
-impl Bus6502 for TracerBus<'_> {
-    fn read(&mut self, addr: u16) -> u8 {
-        let val = match addr {
-            0x0000..=0x1FFF => self.ram[usize::from(addr & 0x07FF)],
-            0x3F00..=0x3F07 => self.trampoline[usize::from(addr - 0x3F00)],
-            0x4015 => self.apu.read_status(self.open_bus),
-            0x6000..=0x7FFF => self.wram[usize::from(addr - 0x6000)],
-            0x8000..=0xFFFF => self.read_prg(addr),
-            _ => self.open_bus,
-        };
-        self.open_bus = val;
-        val
-    }
-
-    fn write(&mut self, addr: u16, val: u8) {
-        self.open_bus = val;
-        match addr {
-            0x0000..=0x1FFF => self.ram[usize::from(addr & 0x07FF)] = val,
-            0x4000..=0x4013 | 0x4015 | 0x4017 => {
-                self.writes.push(ApuWrite { addr, value: val });
-                let prg = &self.prg;
-                let mut dma = |dma_addr: u16| {
-                    let slot = usize::from((dma_addr >> 12) & 7);
-                    let off = usize::from(dma_addr & 0x0FFF);
-                    prg[slot][off]
-                };
-                self.apu.write_register(addr, val, &mut dma);
-            }
-            0x5FF8..=0x5FFF if self.bankswitched => {
-                let slot = usize::from(addr - 0x5FF8);
-                self.load_prg_bank(slot, val);
-                self.bank_switches = self.bank_switches.saturating_add(1);
-            }
-            0x6000..=0x7FFF => self.wram[usize::from(addr - 0x6000)] = val,
-            _ => {}
-        }
-    }
-}
-
 /// Deterministic frame-by-frame RP2A03 register write tracer for `.nsf` / `.nsfe`
-/// soundtracks.
+/// soundtracks backed by [`rp2a03::NsfPlayer`].
 pub struct NsfRegisterTracer<'a> {
-    file: NsfFile<'a>,
-    cpu: Cpu6502,
-    bus: TracerBus<'a>,
-    play_period_cycles: u32,
-    current_track: u8,
+    player: NsfPlayer<'a>,
 }
 
 impl<'a> NsfRegisterTracer<'a> {
@@ -240,30 +87,25 @@ impl<'a> NsfRegisterTracer<'a> {
         Ok(Self::from_file(file))
     }
 
-    /// Creates a tracer from a parsed [`NsfFile`].
+    /// Creates a tracer from a parsed [`NsfFile`] without executing `INIT`
+    /// until [`Self::select_track`] is called.
     #[must_use]
     pub fn from_file(file: NsfFile<'a>) -> Self {
-        let play_period_cycles = file.play_period_cycles();
-        let bus = TracerBus::new(&file);
         Self {
-            file,
-            cpu: Cpu6502::new(),
-            bus,
-            play_period_cycles,
-            current_track: 0,
+            player: NsfPlayer::from_file_uninit(file),
         }
     }
 
     /// Parsed `.nsf` / `.nsfe` header metadata.
     #[must_use]
     pub const fn file(&self) -> &NsfFile<'a> {
-        &self.file
+        self.player.file()
     }
 
     /// Active 0-based track index.
     #[must_use]
     pub const fn current_track(&self) -> u8 {
-        self.current_track
+        self.player.current_track()
     }
 
     /// Selects and executes `INIT` for 0-based `track` (clamped to
@@ -273,32 +115,22 @@ impl<'a> NsfRegisterTracer<'a> {
     ///
     /// Returns [`TraceError::InitBudgetExceeded`] if `INIT` does not return.
     pub fn select_track(&mut self, track: u8) -> Result<NsfFrameTrace, TraceError> {
-        let idx = track.min(self.file.total_songs.saturating_sub(1));
-        self.current_track = idx;
-        self.bus.reset_memory(&self.file);
-
-        self.cpu = Cpu6502::new();
-        self.cpu.a = idx;
-        self.cpu.x = u8::from(self.file.region == Region::Pal);
-        self.cpu.y = 0;
-        self.cpu.sp = 0xFD;
-        self.cpu.p = FLAG_U | FLAG_I;
-        self.cpu.pc = 0x3F00;
-        self.cpu.jammed = false;
-
-        let mut cycles = 0u32;
-        while !self.cpu.jammed {
-            let cyc = self.cpu.step(&mut self.bus);
-            cycles = cycles.saturating_add(cyc);
-            if cycles > MAX_INIT_CYCLES {
-                return Err(TraceError::InitBudgetExceeded);
-            }
+        let mut writes = Vec::new();
+        let stats = self
+            .player
+            .select_track_traced(track, MAX_INIT_CYCLES, |w| {
+                writes.push(ApuWrite {
+                    addr: w.addr,
+                    value: w.value,
+                });
+            });
+        if !stats.returned {
+            return Err(TraceError::InitBudgetExceeded);
         }
-
         Ok(NsfFrameTrace {
-            writes: core::mem::take(&mut self.bus.writes),
-            cycles,
-            bank_switches: core::mem::take(&mut self.bus.bank_switches),
+            writes,
+            cycles: stats.cycles,
+            bank_switches: stats.bank_switches,
         })
     }
 
@@ -310,47 +142,20 @@ impl<'a> NsfRegisterTracer<'a> {
     ///
     /// Returns [`TraceError::PlayBudgetExceeded`] if `PLAY` does not return.
     pub fn step_play_frame(&mut self) -> Result<NsfFrameTrace, TraceError> {
-        self.bus.writes.clear();
-        self.bus.bank_switches = 0;
-
-        self.cpu.sp = 0xFD;
-        self.cpu.pc = 0x3F04;
-        self.cpu.jammed = false;
-
-        let mut cycles = 0u32;
-        while !self.cpu.jammed {
-            let cyc = self.cpu.step(&mut self.bus);
-            let stall = self.bus.apu.take_dmc_stall_cycles();
-            let step = cyc.saturating_add(stall);
-            cycles = cycles.saturating_add(step);
-            if cycles > MAX_PLAY_CYCLES {
-                return Err(TraceError::PlayBudgetExceeded);
-            }
-            let prg = &self.bus.prg;
-            let mut dma = |dma_addr: u16| {
-                let slot = usize::from((dma_addr >> 12) & 7);
-                let off = usize::from(dma_addr & 0x0FFF);
-                prg[slot][off]
-            };
-            self.bus.apu.step_cycles(step, &mut dma);
+        let mut writes = Vec::new();
+        let stats = self.player.step_play_frame_traced(MAX_PLAY_CYCLES, |w| {
+            writes.push(ApuWrite {
+                addr: w.addr,
+                value: w.value,
+            });
+        });
+        if !stats.returned {
+            return Err(TraceError::PlayBudgetExceeded);
         }
-
-        if let Some(remaining) = self.play_period_cycles.checked_sub(cycles)
-            && remaining > 0
-        {
-            let prg = &self.bus.prg;
-            let mut dma = |dma_addr: u16| {
-                let slot = usize::from((dma_addr >> 12) & 7);
-                let off = usize::from(dma_addr & 0x0FFF);
-                prg[slot][off]
-            };
-            self.bus.apu.step_cycles(remaining, &mut dma);
-        }
-
         Ok(NsfFrameTrace {
-            writes: core::mem::take(&mut self.bus.writes),
-            cycles,
-            bank_switches: core::mem::take(&mut self.bus.bank_switches),
+            writes,
+            cycles: stats.cycles,
+            bank_switches: stats.bank_switches,
         })
     }
 
@@ -473,14 +278,34 @@ mod tests {
     }
 
     #[test]
-    fn infinite_loop_in_play_fails_closed_with_budget_exceeded() {
-        let mut nsf = synthetic_stepping_nsf();
+    fn infinite_loop_and_unexpected_jam_fail_closed_in_init_and_play() {
+        let mut play_loop = synthetic_stepping_nsf();
         // Replace PLAY @ $8020 with `JMP $8020` (infinite loop).
-        nsf[128 + 0x20..128 + 0x23].copy_from_slice(&[0x4C, 0x20, 0x80]);
-        let mut tracer = NsfRegisterTracer::from_bytes(&nsf).expect("parse");
+        play_loop[128 + 0x20..128 + 0x23].copy_from_slice(&[0x4C, 0x20, 0x80]);
+        let mut tracer = NsfRegisterTracer::from_bytes(&play_loop).expect("parse");
         tracer.select_track(0).expect("init ok");
         assert_eq!(
             tracer.step_play_frame().unwrap_err(),
+            TraceError::PlayBudgetExceeded
+        );
+
+        // Infinite INIT must not run on construction and must fail closed on `select_track`.
+        let mut init_loop = synthetic_stepping_nsf();
+        init_loop[128..131].copy_from_slice(&[0x4C, 0x00, 0x80]); // JMP $8000
+        let mut init_tracer =
+            NsfRegisterTracer::from_bytes(&init_loop).expect("uninit constructor skips INIT");
+        assert_eq!(
+            init_tracer.select_track(0).unwrap_err(),
+            TraceError::InitBudgetExceeded
+        );
+
+        // Unexpected KIL opcode in driver PLAY must not pass as a valid RTS return.
+        let mut play_jam = synthetic_stepping_nsf();
+        play_jam[128 + 0x20] = 0x02;
+        let mut jam_tracer = NsfRegisterTracer::from_bytes(&play_jam).expect("parse");
+        jam_tracer.select_track(0).expect("init ok");
+        assert_eq!(
+            jam_tracer.step_play_frame().unwrap_err(),
             TraceError::PlayBudgetExceeded
         );
     }

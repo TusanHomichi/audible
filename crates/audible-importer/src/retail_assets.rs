@@ -52,6 +52,41 @@ pub fn extract_nsf(prg: &[u8]) -> Result<Vec<u8>, String> {
     // - `$C000`: NSF INIT(A = 0-based track index) -> sets `$0700 = A + 1`, clears init flags,
     //   selects default data bank 28 (`$5FFA = 2`, `$5FFB = 3`).
     // - `$C020`: bank-switch helper converting `Y == $1D` -> NSF banks `(4, 5)` else `(2, 3)`.
+    let stub = build_nsf_stub();
+
+    let hdr = build_nsf_header();
+
+    let mut out = Vec::with_capacity(128 + b27.len() + b28.len() + b29.len() + b31.len() + 4096);
+    out.extend_from_slice(&hdr);
+    out.extend_from_slice(&b27);
+    out.extend_from_slice(b28);
+    out.extend_from_slice(b29);
+    out.extend_from_slice(b31);
+    out.extend_from_slice(&stub);
+    Ok(out)
+}
+
+/// Builds the exact 128-byte NESM v1 header for the extracted retail `.nsf`.
+fn build_nsf_header() -> [u8; 128] {
+    let mut hdr = [0u8; 128];
+    hdr[0..5].copy_from_slice(&[b'N', b'E', b'S', b'M', 0x1A]);
+    hdr[5] = 1; // version
+    hdr[6] = 69; // total tracks (IDs 1..=69)
+    hdr[7] = 33; // default starting track
+    hdr[8..10].copy_from_slice(&0x8000u16.to_le_bytes()); // LOAD
+    hdr[10..12].copy_from_slice(&0xC000u16.to_le_bytes()); // INIT
+    hdr[12..14].copy_from_slice(&0x8000u16.to_le_bytes()); // PLAY
+    hdr[0x0E..0x15].copy_from_slice(b"Audible");
+    hdr[0x6E..0x70].copy_from_slice(&16639u16.to_le_bytes()); // NTSC 60.0988 Hz
+    hdr[0x70..0x78].copy_from_slice(&[0, 1, 2, 3, 8, 8, 6, 7]); // initial 4KiB bank map
+    hdr[0x78..0x7A].copy_from_slice(&19997u16.to_le_bytes()); // PAL
+    hdr[0x7A] = 0; // NTSC
+    hdr[0x7B] = 0; // no expansion chips
+    hdr
+}
+
+/// Builds the 4 KiB NSF bank 8 stub mapped at `$C000..$CFFF` (`INIT` + bank-switch helper).
+fn build_nsf_stub() -> Vec<u8> {
     let mut stub = vec![0u8; 4096];
     const INIT_CODE: &[u8] = &[
         0x18, 0x69, 0x01, // CLC; ADC #$01
@@ -79,31 +114,7 @@ pub fn extract_nsf(prg: &[u8]) -> Result<Vec<u8>, String> {
     ];
     stub[..INIT_CODE.len()].copy_from_slice(INIT_CODE);
     stub[0x20..0x20 + SWITCH_CODE.len()].copy_from_slice(SWITCH_CODE);
-
-    // Standard 128-byte NESM v1 bankswitched NSF header
-    let mut hdr = [0u8; 128];
-    hdr[0..5].copy_from_slice(b"NESM\x1A");
-    hdr[5] = 1; // version
-    hdr[6] = 69; // total tracks (IDs 1..=69)
-    hdr[7] = 33; // default starting track
-    hdr[8..10].copy_from_slice(&0x8000u16.to_le_bytes()); // LOAD
-    hdr[10..12].copy_from_slice(&0xC000u16.to_le_bytes()); // INIT
-    hdr[12..14].copy_from_slice(&0x8000u16.to_le_bytes()); // PLAY
-    hdr[0x0E..0x15].copy_from_slice(b"Audible");
-    hdr[0x6E..0x70].copy_from_slice(&16639u16.to_le_bytes()); // NTSC 60.0988 Hz
-    hdr[0x70..0x78].copy_from_slice(&[0, 1, 2, 3, 8, 8, 6, 7]); // initial 4KiB bank map
-    hdr[0x78..0x7A].copy_from_slice(&19997u16.to_le_bytes()); // PAL
-    hdr[0x7A] = 0; // NTSC
-    hdr[0x7B] = 0; // no expansion chips
-
-    let mut out = Vec::with_capacity(128 + b27.len() + b28.len() + b29.len() + b31.len() + 4096);
-    out.extend_from_slice(&hdr);
-    out.extend_from_slice(&b27);
-    out.extend_from_slice(b28);
-    out.extend_from_slice(b29);
-    out.extend_from_slice(b31);
-    out.extend_from_slice(&stub);
-    Ok(out)
+    stub
 }
 
 fn read_u16_le(prg: &[u8], off: usize) -> u16 {
@@ -354,8 +365,13 @@ pub fn verify_extracted_nsf(prg: &[u8], nsf: &[u8]) -> Result<usize, String> {
             nsf.len()
         ));
     }
-    if &nsf[0..5] != b"NESM\x1A" || nsf[6] != 69 {
-        return Err("extracted NSF header magic or track count mismatch".to_owned());
+    let expected_hdr = build_nsf_header();
+    if let Some(idx) = nsf[..128]
+        .iter()
+        .zip(&expected_hdr)
+        .position(|(a, b)| a != b)
+    {
+        return Err(format!("extracted NSF header mismatch at offset {idx:#x}"));
     }
 
     let b27_nsf = &nsf[128..128 + 0x2000];
@@ -367,10 +383,7 @@ pub fn verify_extracted_nsf(prg: &[u8], nsf: &[u8]) -> Result<usize, String> {
             continue;
         }
         if b27_nsf[i] != b27_prg[i] {
-            return Err(format!(
-                "NSF Bank 27 mismatch at offset {i:#x}: expected {:#04x}, found {:#04x}",
-                b27_prg[i], b27_nsf[i]
-            ));
+            return Err(format!("NSF Bank 27 byte mismatch at offset {i:#x}"));
         }
         verified_prg_bytes += 1;
     }
@@ -390,12 +403,21 @@ pub fn verify_extracted_nsf(prg: &[u8], nsf: &[u8]) -> Result<usize, String> {
         let got = &nsf[nsf_off..nsf_off + 0x2000];
         let want = &prg[prg_off..prg_off + 0x2000];
         if let Some(idx) = got.iter().zip(want).position(|(a, b)| a != b) {
-            return Err(format!(
-                "NSF {name} mismatch at offset {idx:#x}: expected {:#04x}, found {:#04x}",
-                want[idx], got[idx]
-            ));
+            return Err(format!("NSF {name} byte mismatch at offset {idx:#x}"));
         }
         verified_prg_bytes += 0x2000;
+    }
+
+    let stub_off = 128 + 4 * 0x2000;
+    let expected_stub = build_nsf_stub();
+    if let Some(idx) = nsf[stub_off..stub_off + 4096]
+        .iter()
+        .zip(&expected_stub)
+        .position(|(a, b)| a != b)
+    {
+        return Err(format!(
+            "extracted NSF stub bank mismatch at offset {idx:#x}"
+        ));
     }
 
     Ok(verified_prg_bytes)
@@ -527,19 +549,44 @@ mod tests {
         let pres_bytes = verify_extracted_presentation(&prg, &pres).expect("presentation verifies");
         assert!(pres_bytes > 1000);
 
-        // Negative control 1: flip 1 byte in Bank 28 of NSF -> fails with exact Bank 28 diagnostic.
+        // Verify concrete independent expectations on decoded synthetic fields (not just self-equality).
+        assert_eq!(pres["team_abbrs"][0], "ABA");
+        assert_eq!(pres["team_cities"][0], "CITYA");
+        assert_eq!(pres["team_mascots"][0], "CLUBA");
+        assert_eq!(pres["team_helmets"][0]["tiles"], json!([1, 2, 3, 4]));
+        assert_eq!(pres["nsf_tracks"]["play_call"], 29);
+        assert_eq!(pres["nsf_tracks"]["on_field"], 32);
+
+        // Negative control 1: flip 1 byte in Bank 28 of NSF -> fails with redacted Bank 28 diagnostic.
         let mut bad_nsf = nsf.clone();
         bad_nsf[128 + 0x2000 + 42] ^= 0xFF;
         let err = verify_extracted_nsf(&prg, &bad_nsf).expect_err("corrupted Bank 28 must fail");
         assert!(err.contains("Bank 28"), "unexpected error: {err}");
+        assert!(
+            !err.contains("expected"),
+            "diagnostic must not leak cartridge byte values: {err}"
+        );
 
-        // Negative control 2: flip 1 unpatched byte in Bank 27 of NSF -> fails with Bank 27 diagnostic.
-        let mut bad_b27 = nsf;
+        // Negative control 2: flip 1 unpatched byte in Bank 27 of NSF -> fails with redacted diagnostic.
+        let mut bad_b27 = nsf.clone();
         bad_b27[128 + 0x100] ^= 0x01;
         let err = verify_extracted_nsf(&prg, &bad_b27).expect_err("corrupted Bank 27 must fail");
         assert!(err.contains("Bank 27"), "unexpected error: {err}");
+        assert!(!err.contains("expected"), "must not leak bytes: {err}");
 
-        // Negative control 3: mutate 1 byte in presentation palettes -> fails naming `palettes`.
+        // Negative control 3: corrupt NSF header bank map -> caught by full-header check.
+        let mut bad_hdr = nsf.clone();
+        bad_hdr[0x74] ^= 0x01;
+        let err = verify_extracted_nsf(&prg, &bad_hdr).expect_err("corrupted header must fail");
+        assert!(err.contains("header"), "unexpected error: {err}");
+
+        // Negative control 4: corrupt 4 KiB stub bank -> caught by full-stub check.
+        let mut bad_stub = nsf;
+        bad_stub[128 + 4 * 0x2000 + 0x25] ^= 0xFF;
+        let err = verify_extracted_nsf(&prg, &bad_stub).expect_err("corrupted stub must fail");
+        assert!(err.contains("stub"), "unexpected error: {err}");
+
+        // Negative control 5: mutate 1 byte in presentation palettes -> fails naming `palettes`.
         let mut bad_pres = pres;
         bad_pres["palettes"]["title_bg"][0] = json!(0x3F);
         let err = verify_extracted_presentation(&prg, &bad_pres)

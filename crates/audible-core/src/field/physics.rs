@@ -15,24 +15,29 @@ impl MatchState {
         offense: TeamSide,
         play_guessed: bool,
         in_pass_coverage: bool,
-        pad: Pad,
-        pressed: Pad,
+        p1: Pad,
+        p1_pressed: Pad,
+        p2: Pad,
+        p2_pressed: Pad,
         audio: &mut Vec<AudioEvent>,
         is_kick_return: bool,
     ) {
         let Some(carrier_idx) = self.ball.carrier else {
             return;
         };
+        let (off_pad, off_pressed) = self.side_input(offense, p1, p1_pressed, p2, p2_pressed);
+        let (def_pad, def_pressed) =
+            self.side_input(offense.other(), p1, p1_pressed, p2, p2_pressed);
 
         // 1. Move carrier (human or CPU)
         let dir = offense.dir();
         let mut boost = 1.0_f32;
         if self.control.is_human(offense) {
             self.user_actor = carrier_idx;
-            let (mut ix, iy) = dpad_vec(pad);
+            let (mut ix, iy) = dpad_vec(off_pad);
             // B cycles pass receivers while behind the LOS on a pass play; never dive then.
             if !in_pass_coverage
-                && pressed.contains(Pad::B)
+                && off_pressed.contains(Pad::B)
                 && self.actors[carrier_idx].dive_timer == 0
             {
                 self.actors[carrier_idx].dive_timer = 14;
@@ -40,7 +45,7 @@ impl MatchState {
                     ix = dir;
                 }
             }
-            if !in_pass_coverage && pad.contains(Pad::A) {
+            if !in_pass_coverage && off_pad.contains(Pad::A) {
                 boost = 1.12;
             }
             let a = &mut self.actors[carrier_idx];
@@ -118,7 +123,14 @@ impl MatchState {
         }
 
         // 3. Defense pursuit & human defender control
-        self.step_defense_pursuit(offense, play_guessed, in_pass_coverage, pad, pressed, audio);
+        self.step_defense_pursuit(
+            offense,
+            play_guessed,
+            in_pass_coverage,
+            def_pad,
+            def_pressed,
+            audio,
+        );
 
         // Sync ball to carrier & camera
         let cx = self.actors[carrier_idx].x;
@@ -188,7 +200,8 @@ impl MatchState {
             };
             if d <= tackle_radius {
                 let def_hit = self.actors[def_i].hit_power;
-                let break_chance = if self.control.is_human(offense) && pressed.contains(Pad::A) {
+                let break_chance = if self.control.is_human(offense) && off_pressed.contains(Pad::A)
+                {
                     (22 + carrier_pow / 3).saturating_sub(def_hit / 4)
                 } else {
                     (12 + carrier_pow / 4).saturating_sub(def_hit / 4)
@@ -263,15 +276,15 @@ impl MatchState {
         let target_y = self.ball.y;
 
         if self.control.is_human(defense) {
-            if !(11..22).contains(&self.user_actor) {
-                self.user_actor = self.closest_defender_to(target_x, target_y);
+            if !(11..22).contains(&self.defense_user_actor) {
+                self.defense_user_actor = self.closest_defender_to(target_x, target_y);
             }
             if pressed.contains(Pad::B) {
-                self.user_actor = self.closest_defender_to(target_x, target_y);
+                self.defense_user_actor = self.closest_defender_to(target_x, target_y);
                 audio.push(AudioEvent::PlaySfx(SfxCue::CursorMove));
             }
             let (ix, iy) = dpad_vec(pad);
-            let idx = self.user_actor;
+            let idx = self.defense_user_actor;
             let a = &mut self.actors[idx];
             if a.stun_timer > 0 {
                 a.stun_timer -= 1;
@@ -302,7 +315,7 @@ impl MatchState {
             core::array::from_fn(|i| (self.actors[i].x, self.actors[i].y));
 
         for idx in 11..22usize {
-            if self.control.is_human(defense) && idx == self.user_actor {
+            if self.control.is_human(defense) && idx == self.defense_user_actor {
                 continue;
             }
             let a = &mut self.actors[idx];
