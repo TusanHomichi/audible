@@ -1,0 +1,85 @@
+{
+  "conary": "note v1",
+  "change": "7rgztn39482g20msp72qd382wj",
+  "repo": {
+    "owner": "TusanHomichi",
+    "name": "audible"
+  },
+  "pr": 26,
+  "url": "https://github.com/TusanHomichi/audible/pull/26",
+  "summary": "client: add clean-room 2C02 PPU compositor and local retail NSF/asset import",
+  "task": null,
+  "author": {
+    "kind": "agent",
+    "login": "TusanHomichi",
+    "id": 41281403,
+    "session": null
+  },
+  "landing": {
+    "revision": "b05986101c38aaef9dd9e6c899e342392cb2e6a2eb1e583e771bc31b38bdb7e9",
+    "before": "4d8b686c8cca97368fc4775a478703daab3a1c69",
+    "after": "bd0c67b2235886f5bd71146fcb11e3edb305162f",
+    "by": {
+      "kind": "merge",
+      "login": "TusanHomichi",
+      "id": 41281403
+    },
+    "at": 1797996680000
+  },
+  "evidence": [
+    {
+      "kind": "ci",
+      "check": "attest / attest",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51237372155/job/158267712265"
+    },
+    {
+      "kind": "ci",
+      "check": "changes",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51237372155/job/158265198740"
+    },
+    {
+      "kind": "ci",
+      "check": "rust",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51237372155/job/158265198656"
+    },
+    {
+      "kind": "ci",
+      "check": "links",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51237372155/job/158265198222"
+    },
+    {
+      "kind": "ci",
+      "check": "house",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51237371467/job/158265195551"
+    },
+    {
+      "kind": "ci",
+      "check": "house/title (#26)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51237371467"
+    },
+    {
+      "kind": "ci",
+      "check": "house/file-size (#26)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51237371467"
+    },
+    {
+      "kind": "ci",
+      "check": "house/branch (#26)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51237371467"
+    },
+    {
+      "kind": "ci",
+      "check": "house/mention (#26)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51237371467"
+    }
+  ]
+}
