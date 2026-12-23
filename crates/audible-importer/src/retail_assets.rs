@@ -255,7 +255,7 @@ pub fn extract_retail_presentation(prg: &[u8]) -> Result<Value, String> {
     //    [0]=sky, [1]=small cloud+roof, [2]=sky+roof, [3]=scoreboard left, [4]=scoreboard right,
     //    [5]=bleacher A, [6]=bleacher B, [7]=mid cloud, [8]=big cloud left, [9]=big cloud right.
     let mut stadium_blocks = Vec::with_capacity(10);
-    for blk_idx in [1usize, 6, 7, 10, 11, 15, 16, 18, 19, 20] {
+    for blk_idx in [1usize, 6, 7, 10, 11, 15, 16, 50, 53, 55] {
         let off = 0x14000 + blk_idx * 17;
         stadium_blocks.push(json!({
             "attr": prg[off],
@@ -302,8 +302,8 @@ pub fn extract_retail_presentation(prg: &[u8]) -> Result<Value, String> {
         "nsf_tracks": {
             "title": 32,
             "menu": 32,
-            "play_call": 33,
-            "on_field": 34,
+            "play_call": 29,
+            "on_field": 32,
             "touchdown": 38,
             "turnover": 42,
             "halftime": 45,

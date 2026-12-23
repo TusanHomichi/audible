@@ -263,9 +263,11 @@ enum StageState {
     },
     Title {
         lockout_remaining: u8,
+        elapsed_frames: u32,
     },
     TitleToMenu {
         next_offset: u8,
+        title_elapsed: u32,
     },
     Menu(FourChoiceCursor),
     Selected(FourChoiceCursor),
@@ -347,6 +349,17 @@ impl StartMachine {
         &self.clock
     }
 
+    /// Returns the number of frames elapsed since entering [`StartStage::Title`]
+    /// (available while on `Title` or `TitleToMenu`), or `None` on other stages.
+    #[must_use]
+    pub const fn title_frames(&self) -> Option<u32> {
+        match self.state {
+            StageState::Title { elapsed_frames, .. } => Some(elapsed_frames),
+            StageState::TitleToMenu { title_elapsed, .. } => Some(title_elapsed),
+            _ => None,
+        }
+    }
+
     /// Returns the active or exited [`FourChoiceCursor`] once the menu sprite is live
     /// (after `TitleToMenu` frame `+131`), or `None` earlier.
     #[must_use]
@@ -377,7 +390,7 @@ impl StartMachine {
             StageState::Boot { polls_done, .. } => polls_done == self.condition.boot_polled_ticks(),
             StageState::Intro { next_offset } => INTRO_NATURAL_STALL_OFFSETS.contains(&next_offset),
             StageState::IntroToTitle { next_offset } => next_offset > 1,
-            StageState::TitleToMenu { next_offset } => {
+            StageState::TitleToMenu { next_offset, .. } => {
                 TITLE_TO_MENU_STALL_OFFSETS.contains(&next_offset)
             }
             StageState::Title { .. } | StageState::Menu(_) | StageState::Selected(_) => false,
@@ -472,6 +485,7 @@ impl StartMachine {
             IntroToTitle { next_offset } if next_offset == INTRO_SKIP_TRANSITION_FRAMES => (
                 Title {
                     lockout_remaining: TITLE_LOCKOUT_TICKS,
+                    elapsed_frames: 0,
                 },
                 StartEvent::TitleEntered,
             ),
@@ -483,27 +497,49 @@ impl StartMachine {
             ),
             Title {
                 lockout_remaining: 0,
+                elapsed_frames,
             } => {
+                let next_elapsed = elapsed_frames.saturating_add(1);
                 if sample.pressed.intersects(TITLE_CONFIRM_MASK) {
-                    (TitleToMenu { next_offset: 1 }, StartEvent::TitleConfirmed)
+                    (
+                        TitleToMenu {
+                            next_offset: 1,
+                            title_elapsed: next_elapsed,
+                        },
+                        StartEvent::TitleConfirmed,
+                    )
                 } else if sample.held == TITLE_ALT_BRANCH_MASK {
                     return Err(StartError::UnsupportedTitleBranch);
                 } else {
-                    (self.state, StartEvent::None)
+                    (
+                        Title {
+                            lockout_remaining: 0,
+                            elapsed_frames: next_elapsed,
+                        },
+                        StartEvent::None,
+                    )
                 }
             }
-            Title { lockout_remaining } => (
+            Title {
+                lockout_remaining,
+                elapsed_frames,
+            } => (
                 Title {
                     lockout_remaining: lockout_remaining - 1,
+                    elapsed_frames: elapsed_frames.saturating_add(1),
                 },
                 StartEvent::None,
             ),
-            TitleToMenu { next_offset } if next_offset == TITLE_TO_MENU_FRAMES => {
+            TitleToMenu { next_offset, .. } if next_offset == TITLE_TO_MENU_FRAMES => {
                 (Menu(FourChoiceCursor::new()), StartEvent::MenuEntered)
             }
-            TitleToMenu { next_offset } => (
+            TitleToMenu {
+                next_offset,
+                title_elapsed,
+            } => (
                 TitleToMenu {
                     next_offset: next_offset + 1,
+                    title_elapsed,
                 },
                 StartEvent::None,
             ),

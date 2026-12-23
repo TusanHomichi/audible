@@ -290,15 +290,18 @@ impl GameSession {
             return;
         }
         if pressed.contains(Pad::UP) {
-            cursor = (cursor + 2) % 3;
+            cursor = (cursor + 5) % 6;
             self.emit_sfx(SfxCue::CursorMove);
         } else if pressed.contains(Pad::DOWN) {
-            cursor = (cursor + 1) % 3;
+            cursor = (cursor + 1) % 6;
             self.emit_sfx(SfxCue::CursorMove);
         } else if pressed.intersects(Pad::A | Pad::START) {
             let control = match cursor {
                 0 => ControlMode::PlayerAway,
-                1 => ControlMode::PlayerHome,
+                1 => ControlMode::TwoPlayer,
+                2 => ControlMode::PlayerVsCoach,
+                3 => ControlMode::CoachAway,
+                4 => ControlMode::CoachVsCoach,
                 _ => ControlMode::CpuVsCpu,
             };
             self.emit_sfx(SfxCue::Confirm);

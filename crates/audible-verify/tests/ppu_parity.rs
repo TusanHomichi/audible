@@ -196,12 +196,13 @@ fn session_at_title() -> GameSession {
         synthetic_league_with_retail(),
         StartupCondition::ValidExisting,
     );
-    // PowerOn (5) + Boot (14) + Intro wait (6) + skip press + IntroToTitle (3) = 29 frames.
+    // PowerOn (5) + Boot (14) + Intro wait (6) + skip press + IntroToTitle (3) = 29 frames,
+    // plus 4 Title fade-in frames so the Title palette is lit and starfield OAM is visible.
     for _ in 0..24 {
         session.step(Pad::EMPTY);
     }
     session.step(Pad::START);
-    for _ in 0..4 {
+    for _ in 0..8 {
         session.step(Pad::EMPTY);
     }
     assert!(

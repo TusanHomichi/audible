@@ -65,11 +65,19 @@ impl TeamSide {
 /// Who controls the match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ControlMode {
-    /// Player 1 controls the Away team against CPU Home.
+    /// Player 1 controls the Away team against CPU Home (`MAN VS COM`).
     PlayerAway,
-    /// Player 1 controls the Home team against CPU Away.
+    /// Player 1 controls the Home team against CPU Away (`COM VS MAN`).
     PlayerHome,
-    /// CPU vs CPU exhibition / watch mode.
+    /// Two human players (`MAN VS MAN`).
+    TwoPlayer,
+    /// Human Away plays on-field vs Coach Home (`MAN VS COA`).
+    PlayerVsCoach,
+    /// Coach Away calls plays (CPU runs) vs CPU Home (`COA VS COM`).
+    CoachAway,
+    /// Both sides call plays while CPU executes (`COA VS COA`).
+    CoachVsCoach,
+    /// CPU vs CPU exhibition / watch mode (`COM VS COM`).
     CpuVsCpu,
 }
 
@@ -78,9 +86,13 @@ impl ControlMode {
     #[must_use]
     pub const fn next(self) -> Self {
         match self {
-            Self::PlayerAway => Self::PlayerHome,
-            Self::PlayerHome => Self::CpuVsCpu,
-            Self::CpuVsCpu => Self::PlayerAway,
+            Self::PlayerAway => Self::TwoPlayer,
+            Self::TwoPlayer => Self::PlayerVsCoach,
+            Self::PlayerVsCoach => Self::CoachAway,
+            Self::CoachAway => Self::CoachVsCoach,
+            Self::CoachVsCoach => Self::CpuVsCpu,
+            Self::CpuVsCpu => Self::PlayerHome,
+            Self::PlayerHome => Self::PlayerAway,
         }
     }
 
@@ -88,19 +100,50 @@ impl ControlMode {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::PlayerAway => "P1:AWAY VS CPU",
-            Self::PlayerHome => "P1:HOME VS CPU",
+            Self::PlayerAway => "MAN VS COM",
+            Self::PlayerHome => "COM VS MAN",
+            Self::TwoPlayer => "MAN VS MAN",
+            Self::PlayerVsCoach => "MAN VS COA",
+            Self::CoachAway => "COA VS COM",
+            Self::CoachVsCoach => "COA VS COA",
             Self::CpuVsCpu => "COM VS COM",
         }
     }
 
-    /// Returns whether Player 1 controls `side`.
+    /// Coin-toss tag (`"(MAN)"`, `"(COA)"`, or `"(COM)"`) for `side`.
+    #[must_use]
+    pub const fn side_tag(self, side: TeamSide) -> &'static str {
+        match (self, side) {
+            (Self::PlayerAway | Self::PlayerVsCoach, TeamSide::Away)
+            | (Self::PlayerHome, TeamSide::Home)
+            | (Self::TwoPlayer, _) => "(MAN)",
+            (Self::CoachAway, TeamSide::Away)
+            | (Self::PlayerVsCoach, TeamSide::Home)
+            | (Self::CoachVsCoach, _) => "(COA)",
+            _ => "(COM)",
+        }
+    }
+
+    /// Returns whether a human player directly controls on-field players for `side`.
     #[must_use]
     pub const fn is_human(self, side: TeamSide) -> bool {
         matches!(
             (self, side),
-            (Self::PlayerAway, TeamSide::Away) | (Self::PlayerHome, TeamSide::Home)
+            (Self::PlayerAway | Self::PlayerVsCoach, TeamSide::Away)
+                | (Self::PlayerHome, TeamSide::Home)
+                | (Self::TwoPlayer, _)
         )
+    }
+
+    /// Returns whether a human user calls plays for `side` (includes Coach modes).
+    #[must_use]
+    pub const fn calls_plays(self, side: TeamSide) -> bool {
+        self.is_human(side)
+            || matches!(
+                (self, side),
+                (Self::CoachAway | Self::CoachVsCoach, TeamSide::Away)
+                    | (Self::PlayerVsCoach | Self::CoachVsCoach, TeamSide::Home)
+            )
     }
 }
 
@@ -603,7 +646,7 @@ impl MatchState {
                 mut cpu_timer,
                 defense_call,
             } => {
-                if self.control.is_human(offense) {
+                if self.control.calls_plays(offense) {
                     // Direct play-call shortcut: hold D-pad direction + press A (Run 0..3) or B (Pass 4..7)!
                     let direct_dir = if pad.contains(Pad::LEFT) {
                         Some(0u8)
@@ -679,7 +722,7 @@ impl MatchState {
                 } else {
                     // User may pick defensive counter (`0..=7`) while CPU chooses offense.
                     let mut def = defense_call;
-                    if self.control.is_human(offense.other()) {
+                    if self.control.calls_plays(offense.other()) {
                         if pressed.contains(Pad::LEFT) {
                             def = (def + 7) % 8;
                             audio.push(AudioEvent::PlaySfx(SfxCue::CursorMove));
@@ -692,7 +735,7 @@ impl MatchState {
                         }
                     }
                     if cpu_timer == 0
-                        || (self.control.is_human(offense.other()) && pressed.contains(Pad::A))
+                        || (self.control.calls_plays(offense.other()) && pressed.contains(Pad::A))
                     {
                         let cpu_choice = self.choose_cpu_offense_slot(offense);
                         audio.push(AudioEvent::PlaySfx(SfxCue::Confirm));

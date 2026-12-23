@@ -80,16 +80,18 @@ fn blit_block_4x4(
 fn compose_retail_coin_toss(state: &MatchState, retail: &RetailPresentation) -> Ppu2C02 {
     let mut ppu = Ppu2C02::new();
     ppu.ppu_ctrl = 0x88;
+    ppu.scroll_y = 0xFF;
     ppu.chr_slots = [24, 25, 38, 39, 2, 85, 0, 51];
     ppu.palette_ram[..16].copy_from_slice(&retail.palettes.coin_toss_bg);
-    // Stadium bleacher accent color ($13 purple, matching retail stadium palette)
-    ppu.palette_ram[9] = 0x13;
-    // Away / Home uniform sprite palettes + referee (pal 3)
-    let ak = state.away.uniform.away;
-    let hk = state.home.uniform.home;
+    // Stadium bleacher accent color ($18 tan/brown, matching retail Coin Toss stadium palette)
+    ppu.palette_ram[9] = 0x18;
+    // 1P (left) uses primary/home uniform, 2P (right) uses contrast/away uniform;
+    // pal 0 = 1P light skin, pal 1 = 1P dark skin, pal 2 = 2P light skin, pal 3 = referee.
+    let ak = state.away.uniform.home;
+    let hk = state.home.uniform.away;
     ppu.palette_ram[16..32].copy_from_slice(&[
-        0x0F, ak.jersey, ak.skin, ak.pants, 0x0F, ak.jersey, ak.skin, ak.pants, 0x0F, hk.jersey,
-        hk.skin, hk.pants, 0x0F, 0x0F, 0x36, 0x30,
+        0x0F, ak.pants, 0x36, ak.jersey, 0x0F, ak.pants, ak.skin, ak.jersey, 0x0F, hk.pants, 0x36,
+        hk.jersey, 0x0F, 0x0F, 0x36, 0x30,
     ]);
     ppu.clear_nametable(0, 0x00);
 
@@ -118,9 +120,9 @@ fn compose_retail_coin_toss(state: &MatchState, retail: &RetailPresentation) -> 
     }
     ppu.fill_attr_rect(0, 0, 12, 32, 2, 1);
 
-    // Matchup text on black lower half (rows 16..24)
-    put_menu_text(&mut ppu, 0, 7, 16, "1P");
-    put_menu_text(&mut ppu, 0, 23, 16, "2P");
+    // Matchup text on black lower half (rows 17..22)
+    put_menu_text(&mut ppu, 0, 7, 17, "1P");
+    put_menu_text(&mut ppu, 0, 23, 17, "2P");
     let a_id = usize::from(state.away.id);
     let h_id = usize::from(state.home.id);
     let a_city = retail
@@ -136,14 +138,14 @@ fn compose_retail_coin_toss(state: &MatchState, retail: &RetailPresentation) -> 
     put_menu_text(
         &mut ppu,
         0,
-        8usize.saturating_sub(a_city.len() / 2).max(1),
+        (17usize.saturating_sub(a_city.len()) / 2).max(1),
         19,
         a_city,
     );
     put_menu_text(
         &mut ppu,
         0,
-        8usize.saturating_sub(a_masc.len() / 2).max(1),
+        (17usize.saturating_sub(a_masc.len()) / 2).max(1),
         20,
         a_masc,
     );
@@ -151,43 +153,33 @@ fn compose_retail_coin_toss(state: &MatchState, retail: &RetailPresentation) -> 
     put_menu_text(
         &mut ppu,
         0,
-        24usize.saturating_sub(h_city.len() / 2).min(20),
+        25usize.saturating_sub(h_city.len().div_ceil(2)).max(17),
         19,
         h_city,
     );
     put_menu_text(
         &mut ppu,
         0,
-        24usize.saturating_sub(h_masc.len() / 2).min(22),
+        25usize.saturating_sub(h_masc.len().div_ceil(2)).max(17),
         20,
         h_masc,
     );
-    let p1_tag = if state.control.is_human(TeamSide::Away) {
-        "(MAN)"
-    } else {
-        "(COM)"
-    };
-    let p2_tag = if state.control.is_human(TeamSide::Home) {
-        "(MAN)"
-    } else {
-        "(COM)"
-    };
-    put_menu_text(&mut ppu, 0, 6, 22, p1_tag);
-    put_menu_text(&mut ppu, 0, 22, 22, p2_tag);
+    put_menu_text(&mut ppu, 0, 6, 22, state.control.side_tag(TeamSide::Away));
+    put_menu_text(&mut ppu, 0, 22, 22, state.control.side_tag(TeamSide::Home));
 
     // Authentic 2x2 captains & referee OAM sprites
-    ppu.put_sprite(1, 82, 86, 0x02, 0x40);
-    ppu.put_sprite(2, 82, 94, 0x03, 0x40);
-    ppu.put_sprite(3, 90, 86, 0x00, 0x40);
-    ppu.put_sprite(4, 90, 94, 0x01, 0x40);
+    ppu.put_sprite(1, 60, 86, 0x02, 0x40);
+    ppu.put_sprite(2, 60, 94, 0x03, 0x40);
+    ppu.put_sprite(3, 68, 86, 0x00, 0x40);
+    ppu.put_sprite(4, 68, 94, 0x01, 0x40);
     ppu.put_sprite(5, 122, 82, 0xD0, 0x03);
     ppu.put_sprite(6, 122, 90, 0xD2, 0x03);
     ppu.put_sprite(7, 130, 82, 0xD1, 0x03);
     ppu.put_sprite(8, 130, 90, 0xD3, 0x03);
-    ppu.put_sprite(9, 158, 86, 0x00, 0x02);
-    ppu.put_sprite(10, 158, 94, 0x01, 0x02);
-    ppu.put_sprite(11, 166, 86, 0x02, 0x02);
-    ppu.put_sprite(12, 166, 94, 0x03, 0x02);
+    ppu.put_sprite(9, 180, 86, 0x00, 0x02);
+    ppu.put_sprite(10, 180, 94, 0x01, 0x02);
+    ppu.put_sprite(11, 188, 86, 0x02, 0x02);
+    ppu.put_sprite(12, 188, 94, 0x03, 0x02);
 
     ppu
 }
@@ -201,16 +193,19 @@ fn compose_retail_playbook(
 ) -> Ppu2C02 {
     let mut ppu = Ppu2C02::new();
     ppu.ppu_ctrl = 0x88;
-    ppu.chr_slots = [32, 33, 30, 31, 15, 9, 10, 8];
+    ppu.scroll_y = 0xFF;
+    ppu.chr_slots = [32, 33, 30, 31, 15, 9, 7, 8];
     ppu.palette_ram[..16].copy_from_slice(&retail.palettes.playbook_bg);
-    // Keep active pink/green palette consistent on pal 2 & pal 3 (matching retail Playbook)
-    ppu.palette_ram[10] = 0x25;
-    ppu.palette_ram[14] = 0x25;
     ppu.palette_ram[16..32].copy_from_slice(&retail.palettes.playbook_sp);
     ppu.clear_nametable(0, 0x00);
     ppu.fill_attr(0, 1);
     ppu.fill_attr_rect(0, 0, 0, 32, 4, 0);
-    ppu.fill_attr_rect(0, 0, 26, 32, 4, 0);
+    ppu.fill_attr_rect(0, 0, 28, 32, 2, 0);
+    // Retail Playbook attribute bytes for controller pad button rows (rows 14..15 and 24..27)
+    ppu.nametables[0][960 + 24..960 + 32]
+        .copy_from_slice(&[0x55, 0xA5, 0xD5, 0xE5, 0x95, 0x65, 0xB5, 0x75]);
+    ppu.nametables[0][960 + 48..960 + 56]
+        .copy_from_slice(&[0x55, 0x5A, 0x5D, 0x56, 0x59, 0x56, 0x5B, 0x55]);
 
     // Top HUD: team mascots + bracketed clock/score + READY
     let a_name = retail
@@ -223,13 +218,13 @@ fn compose_retail_playbook(
         .map_or(state.home.code.as_str(), String::as_str);
     put_menu_text(&mut ppu, 0, 1, 2, a_name);
     put_menu_text(&mut ppu, 0, 21, 2, h_name);
-    // Bracketed clock & score (centered cleanly inside the 5 columns 13..=17)
+    // Bracketed clock & score inside cols 13..=17
     let mins = state.clock_seconds / 60;
     let secs = state.clock_seconds % 60;
-    let clock_s = format!("{mins}:{secs:02}");
+    let clock_s = format!("{mins:>2}:{secs:02}");
     let score_s = format!("{}-{}", state.away_stats.score, state.home_stats.score);
     ppu.set_tile(0, 12, 2, 0x3C);
-    put_bracketed_hud_text(&mut ppu, 2, &clock_s);
+    put_menu_text(&mut ppu, 0, 13, 2, &clock_s);
     ppu.set_tile(0, 18, 2, 0x3D);
     ppu.set_tile(0, 12, 3, 0x3E);
     put_bracketed_hud_text(&mut ppu, 3, &score_s);
@@ -270,7 +265,6 @@ fn compose_retail_playbook(
         put_menu_text(&mut ppu, 0, c0, 5, &short);
         ppu.set_tile(0, c0 + 6, 5, if box_i < 3 { 0x2B } else { 0x5F });
     }
-    ppu.fill_attr_rect(0, 2, 4, 29, 2, 2);
 
     // Row 6 separator under names
     ppu.set_tile(0, 1, 6, 0x2A);
@@ -334,7 +328,7 @@ fn compose_retail_playbook(
         [0x1E, 0x1F, 0x22, 0x23],
     ];
 
-    let human_off = state.control.is_human(offense);
+    let human_off = state.control.calls_plays(offense);
     let active_slot = if human_off { cursor } else { defense_call };
     for (row_group, r_start) in [(0usize, 7usize), (1usize, 17usize)] {
         for r in r_start..(r_start + 8) {
@@ -489,11 +483,13 @@ fn compose_retail_on_field(state: &MatchState, retail: &RetailPresentation) -> P
         [32, 33, 28, 29, 2, 9, 10, 8]
     };
     ppu.palette_ram[..16].copy_from_slice(&retail.palettes.field_bg);
-    let ak = state.away.uniform.away;
-    let hk = state.home.uniform.home;
+    // 1P (left) uses primary/home uniform, 2P (right) uses contrast/away uniform;
+    // pal 0/1 = 1P light/dark skin, pal 2/3 = 2P light/dark skin (`[0x0F, pants, skin, jersey]`).
+    let ak = state.away.uniform.home;
+    let hk = state.home.uniform.away;
     ppu.palette_ram[16..32].copy_from_slice(&[
-        0x0F, ak.jersey, ak.skin, ak.pants, 0x0F, ak.jersey, 0x06, ak.pants, 0x0F, hk.jersey,
-        hk.skin, hk.pants, 0x0F, hk.jersey, 0x06, hk.pants,
+        0x0F, ak.pants, 0x36, ak.jersey, 0x0F, ak.pants, ak.skin, ak.jersey, 0x0F, hk.pants, 0x36,
+        hk.jersey, 0x0F, hk.pants, hk.skin, hk.jersey,
     ]);
     ppu.clear_nametable(0, 0x00);
     ppu.clear_nametable(1, 0x01);
@@ -522,10 +518,10 @@ fn compose_retail_on_field(state: &MatchState, retail: &RetailPresentation) -> P
         _ => {
             let mins = state.clock_seconds / 60;
             let secs = state.clock_seconds % 60;
-            let clock_s = format!("{mins}:{secs:02}");
+            let clock_s = format!("{mins:>2}:{secs:02}");
             let score_s = format!("{}-{}", state.away_stats.score, state.home_stats.score);
             ppu.set_tile(0, 12, 2, 0x3C);
-            put_bracketed_hud_text(&mut ppu, 2, &clock_s);
+            put_menu_text(&mut ppu, 0, 13, 2, &clock_s);
             ppu.set_tile(0, 18, 2, 0x3D);
             ppu.set_tile(0, 12, 3, 0x3E);
             put_bracketed_hud_text(&mut ppu, 3, &score_s);

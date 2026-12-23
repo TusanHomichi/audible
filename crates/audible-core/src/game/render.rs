@@ -244,16 +244,23 @@ impl GameSession {
         let blue = nes_color(0x11);
         let white = nes_color(0x30);
 
-        fb.draw_rounded_box(42, 82, 114, 78, blue, white);
+        fb.draw_rounded_box(42, 82, 114, 114, blue, white);
         fb.fill_rect(48, 78, 60, 9, blue);
         fb.draw_text(50, 79, "PRESEASON", white);
 
-        let modes = ["MAN VS COM", "COM VS MAN", "COM VS COM"];
+        let modes = [
+            "MAN VS COM",
+            "MAN VS MAN",
+            "MAN VS COA",
+            "COA VS COM",
+            "COA VS COA",
+            "COM VS COM",
+        ];
         for (i, label) in modes.iter().enumerate() {
             let y = 98 + (i as i32) * 16;
             fb.draw_text(58, y, label, white);
         }
-        fb.draw_right_triangle(48, 98 + i32::from(cursor) * 16, white);
+        fb.draw_right_triangle(48, 98 + i32::from(cursor % 6) * 16, white);
     }
 
     fn render_preseason_select(
@@ -317,6 +324,10 @@ impl GameSession {
         let mode_short = match control {
             ControlMode::PlayerAway => "1P-COM",
             ControlMode::PlayerHome => "COM-1P",
+            ControlMode::TwoPlayer => "1P-2P",
+            ControlMode::PlayerVsCoach => "1P-COA",
+            ControlMode::CoachAway => "COA-COM",
+            ControlMode::CoachVsCoach => "COA-COA",
             ControlMode::CpuVsCpu => "COM-COM",
         };
         let prompt = if picking_home {
