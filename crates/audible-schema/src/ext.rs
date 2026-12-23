@@ -5,7 +5,6 @@ use kit_pack::manifest::GameExt;
 use kit_pack::saves::{AssetPattern, PresentationPolicy};
 use kit_settings::{Chain, GameSettings, Settings};
 use schemars::JsonSchema;
-use schemars::generate::SchemaSettings;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -16,7 +15,7 @@ fn empty_block() -> Value {
 
 /// `"game": {"audible": {...}}` in `mod.json`. Nothing is defined yet;
 /// unknown members are refused.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AudibleExt {}
 
@@ -295,12 +294,7 @@ impl GameSettings for AudibleSettings {
     }
 
     fn schema() -> Value {
-        let mut schema = SchemaSettings::draft2020_12()
-            .with(|s| s.inline_subschemas = true)
-            .into_generator()
-            .into_root_schema_for::<Self>();
-        schema.remove("$schema");
-        schema.to_value()
+        kit_settings::inline_game_schema::<Self>()
     }
 }
 

@@ -12,16 +12,16 @@ use audible_core::{
 };
 use audible_schema::{AspectMode, AudibleSettings, ScalingFilter};
 use bevy::camera::visibility::RenderLayers;
-use bevy::camera::{ClearColorConfig, ScalingMode, Viewport};
+use bevy::camera::{ClearColorConfig, Viewport};
 use bevy::prelude::*;
 use bevy::render::view::{DebandDither, Msaa, Tonemapping};
-use bevy::sprite::SpriteAlphaMode;
-use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
-use kit_bevy_host::{DEFAULT_FIXED_HZ, create_rgb_upload_image, upload_rgb24_to_rgba8_image};
+use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
+use kit_bevy_host::{DEFAULT_FIXED_HZ, PixelDisplaySpec, Rgb24Surface, spawn_pixel_display};
+use kit_bevy_shell::window::{WindowSpec, quit_shortcut_pressed};
 use kit_bevy_shell::{PixelFont, PixelFontMeta};
 use kit_pack::loader::Content;
 use kit_settings::{MigrationContext, Settings, Store};
-use kit_viewport::{Scaling, Size, fit_scale};
+use kit_viewport::{Scaling, Size, fit_rect, window_pixels};
 
 use crate::KeyBindings;
 use crate::audio;
@@ -75,19 +75,16 @@ impl Default for WindowLaunchConfig {
 /// Computes exact initial window pixel dimensions as an integer multiple of `256 x 240`.
 #[must_use]
 pub const fn nes_window_pixel_size(scale: u8) -> (u32, u32) {
-    let clamped = if scale < MIN_WINDOW_SCALE {
-        MIN_WINDOW_SCALE
-    } else if scale > MAX_WINDOW_SCALE {
-        MAX_WINDOW_SCALE
-    } else {
-        scale
-    };
-    let factor = clamped as u32;
-    (NES_WIDTH as u32 * factor, NES_HEIGHT as u32 * factor)
+    window_pixels(
+        (NES_WIDTH as u32, NES_HEIGHT as u32),
+        scale,
+        MIN_WINDOW_SCALE,
+        MAX_WINDOW_SCALE,
+    )
 }
 
 /// Computes the centered physical [`Viewport`] for Audible's `256 x 240` NES
-/// framebuffer using `kit_viewport::fit_scale`.
+/// framebuffer using `kit_viewport::fit_rect`.
 ///
 /// Defaults to `AspectMode::SquarePixels` + `ScalingFilter::Integer` (exact 1:1
 /// pixel multiples inside pure black bars). Falls back to aspect-preserving fit
@@ -99,28 +96,21 @@ pub fn compute_nes_viewport(
     aspect: AspectMode,
     scaling: ScalingFilter,
 ) -> Option<Viewport> {
-    if physical_size.x == 0 || physical_size.y == 0 {
-        return None;
-    }
-    let win = Size::new(physical_size.x as f32, physical_size.y as f32);
     let reference =
         Size::new(NES_WIDTH as f32, NES_HEIGHT as f32).with_pixel_aspect_x(aspect.pixel_aspect_x());
-    let effective_scaling = match scaling {
-        ScalingFilter::Integer
-            if win.width >= reference.width && win.height >= reference.height =>
-        {
-            Scaling::Integer
-        }
+    let kit_scaling = match scaling {
+        ScalingFilter::Integer => Scaling::Integer,
         _ => Scaling::Fit { min_scale: 0.1 },
     };
-    let scale = fit_scale(win, reference, effective_scaling);
-    let out_w = (reference.width * scale).round().clamp(1.0, win.width) as u32;
-    let out_h = (reference.height * scale).round().clamp(1.0, win.height) as u32;
-    let x = physical_size.x.saturating_sub(out_w) / 2;
-    let y = physical_size.y.saturating_sub(out_h) / 2;
+    let rect = fit_rect(
+        (physical_size.x, physical_size.y),
+        reference,
+        kit_scaling,
+        0.1,
+    )?;
     Some(Viewport {
-        physical_position: UVec2::new(x, y),
-        physical_size: UVec2::new(out_w, out_h),
+        physical_position: UVec2::new(rect.x, rect.y),
+        physical_size: UVec2::new(rect.width, rect.height),
         ..default()
     })
 }
@@ -263,26 +253,16 @@ pub fn run_windowed(config: WindowLaunchConfig) -> Result<(), String> {
     let gfx = settings_store.settings().game.graphics.clone();
     let scale = config.scale_override.unwrap_or(gfx.window_scale);
     let (win_w, win_h) = nes_window_pixel_size(scale);
-    let present_mode = if gfx.vsync {
-        PresentMode::AutoVsync
-    } else {
-        PresentMode::AutoNoVsync
-    };
-    let mode = if gfx.fullscreen {
-        WindowMode::BorderlessFullscreen(MonitorSelection::Current)
-    } else {
-        WindowMode::Windowed
-    };
+    let mut window_spec = WindowSpec::new(
+        format!("Audible — {title_suffix} (NES 256x240 / RP2A03)"),
+        (win_w, win_h),
+    );
+    window_spec.fullscreen = gfx.fullscreen;
+    window_spec.vsync = gfx.vsync;
 
     let mut app = App::new();
     let mut plugins = DefaultPlugins.set(WindowPlugin {
-        primary_window: Some(Window {
-            title: format!("Audible — {title_suffix} (NES 256x240 / RP2A03)"),
-            resolution: (win_w, win_h).into(),
-            present_mode,
-            mode,
-            ..default()
-        }),
+        primary_window: Some(window_spec.to_bevy_window()),
         ..default()
     });
     if config.mute_device || config.max_frames.is_some() {
@@ -333,33 +313,19 @@ fn setup_nes_display(
 ) {
     let w = NonZeroU32::new(NES_WIDTH as u32).expect("NES_WIDTH non-zero");
     let h = NonZeroU32::new(NES_HEIGHT as u32).expect("NES_HEIGHT non-zero");
-    let handle = create_rgb_upload_image(&mut images, w, h).expect("create NES RGB surface");
-    let _ = upload_rgb24_to_rgba8_image(&mut images, &handle, w, h, host.rgb24());
+    let surface = Rgb24Surface::create(&mut images, w, h).expect("create NES RGB surface");
+    let _ = surface.upload(&mut images, host.rgb24());
+    let handle = surface.image().clone();
     host.frame_dirty = false;
 
-    let mut sprite = Sprite::from_image(handle.clone());
-    sprite.alpha_mode = SpriteAlphaMode::Opaque;
-    commands.spawn((sprite, Transform::IDENTITY));
-
-    commands.spawn((
-        NesCamera,
-        Camera2d,
-        Camera {
-            order: 0,
-            clear_color: ClearColorConfig::Custom(Color::BLACK),
-            ..default()
-        },
-        Msaa::Off,
-        Tonemapping::None,
-        DebandDither::Disabled,
-        Projection::Orthographic(OrthographicProjection {
-            scaling_mode: ScalingMode::Fixed {
-                width: NES_WIDTH as f32,
-                height: NES_HEIGHT as f32,
-            },
-            ..OrthographicProjection::default_2d()
-        }),
-    ));
+    let entities = spawn_pixel_display(
+        &mut commands,
+        handle.clone(),
+        PixelDisplaySpec::new(w, h),
+        None,
+    );
+    commands.entity(entities.camera).insert(NesCamera);
+    commands.insert_resource(surface);
     commands.insert_resource(NesDisplaySurface { image: handle });
 }
 
@@ -511,7 +477,7 @@ const fn adjust_pct(val: u8, dec: bool) -> u8 {
 
 fn sync_nes_surface(
     mut host: ResMut<GameHostState>,
-    surface: Option<Res<NesDisplaySurface>>,
+    surface: Option<Res<Rgb24Surface>>,
     mut images: ResMut<Assets<Image>>,
 ) {
     if !host.frame_dirty {
@@ -522,15 +488,7 @@ fn sync_nes_surface(
     };
     let host_ref = &mut *host;
     host_ref.session.render(&mut host_ref.framebuffer);
-    let w = NonZeroU32::new(NES_WIDTH as u32).expect("NES_WIDTH non-zero");
-    let h = NonZeroU32::new(NES_HEIGHT as u32).expect("NES_HEIGHT non-zero");
-    let _ = upload_rgb24_to_rgba8_image(
-        &mut images,
-        &surface.image,
-        w,
-        h,
-        host_ref.framebuffer.as_rgb24(),
-    );
+    let _ = surface.upload(&mut images, host_ref.framebuffer.as_rgb24());
     host_ref.frame_dirty = false;
 }
 
@@ -628,10 +586,7 @@ fn window_lifecycle(
         return;
     }
     host.presented_frames = host.presented_frames.saturating_add(1);
-    let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
-    let alt = keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight);
-    let quit_shortcut =
-        (ctrl && keys.just_pressed(KeyCode::KeyQ)) || (alt && keys.just_pressed(KeyCode::F4));
+    let quit_shortcut = quit_shortcut_pressed(&keys);
     let hit_cap = host
         .max_frames
         .is_some_and(|cap| host.presented_frames >= cap.get());

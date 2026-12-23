@@ -3624,7 +3624,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 [[package]]
 name = "kit-audio"
 version = "0.4.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=b0c9214f3c34cfeae4b80d33721d576c3ee41fd6#b0c9214f3c34cfeae4b80d33721d576c3ee41fd6"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=8bc2c6596888b5b3294842fe69f51d23158b12f0#8bc2c6596888b5b3294842fe69f51d23158b12f0"
 dependencies = [
  "hound",
  "rodio",
@@ -3635,7 +3635,7 @@ dependencies = [
 [[package]]
 name = "kit-bevy-host"
 version = "0.4.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=b0c9214f3c34cfeae4b80d33721d576c3ee41fd6#b0c9214f3c34cfeae4b80d33721d576c3ee41fd6"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=8bc2c6596888b5b3294842fe69f51d23158b12f0#8bc2c6596888b5b3294842fe69f51d23158b12f0"
 dependencies = [
  "bevy",
  "serde",
@@ -3645,7 +3645,7 @@ dependencies = [
 [[package]]
 name = "kit-bevy-shell"
 version = "0.4.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=b0c9214f3c34cfeae4b80d33721d576c3ee41fd6#b0c9214f3c34cfeae4b80d33721d576c3ee41fd6"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=8bc2c6596888b5b3294842fe69f51d23158b12f0#8bc2c6596888b5b3294842fe69f51d23158b12f0"
 dependencies = [
  "bevy",
  "kit-audio",
@@ -3654,7 +3654,7 @@ dependencies = [
 [[package]]
 name = "kit-diag"
 version = "0.4.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=b0c9214f3c34cfeae4b80d33721d576c3ee41fd6#b0c9214f3c34cfeae4b80d33721d576c3ee41fd6"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=8bc2c6596888b5b3294842fe69f51d23158b12f0#8bc2c6596888b5b3294842fe69f51d23158b12f0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3663,7 +3663,7 @@ dependencies = [
 [[package]]
 name = "kit-io"
 version = "0.4.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=b0c9214f3c34cfeae4b80d33721d576c3ee41fd6#b0c9214f3c34cfeae4b80d33721d576c3ee41fd6"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=8bc2c6596888b5b3294842fe69f51d23158b12f0#8bc2c6596888b5b3294842fe69f51d23158b12f0"
 dependencies = [
  "rustix 1.1.6",
 ]
@@ -3671,7 +3671,7 @@ dependencies = [
 [[package]]
 name = "kit-oracle"
 version = "0.4.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=b0c9214f3c34cfeae4b80d33721d576c3ee41fd6#b0c9214f3c34cfeae4b80d33721d576c3ee41fd6"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=8bc2c6596888b5b3294842fe69f51d23158b12f0#8bc2c6596888b5b3294842fe69f51d23158b12f0"
 dependencies = [
  "schemars",
  "serde",
@@ -3681,7 +3681,7 @@ dependencies = [
 [[package]]
 name = "kit-pack"
 version = "0.4.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=b0c9214f3c34cfeae4b80d33721d576c3ee41fd6#b0c9214f3c34cfeae4b80d33721d576c3ee41fd6"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=8bc2c6596888b5b3294842fe69f51d23158b12f0#8bc2c6596888b5b3294842fe69f51d23158b12f0"
 dependencies = [
  "kit-diag",
  "semver",
@@ -3692,10 +3692,12 @@ dependencies = [
 [[package]]
 name = "kit-settings"
 version = "0.4.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=b0c9214f3c34cfeae4b80d33721d576c3ee41fd6#b0c9214f3c34cfeae4b80d33721d576c3ee41fd6"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=8bc2c6596888b5b3294842fe69f51d23158b12f0#8bc2c6596888b5b3294842fe69f51d23158b12f0"
 dependencies = [
  "kit-diag",
+ "kit-io",
  "kit-pack",
+ "schemars",
  "serde",
  "serde_json",
 ]
@@ -3703,7 +3705,7 @@ dependencies = [
 [[package]]
 name = "kit-viewport"
 version = "0.4.0"
-source = "git+https://github.com/TusanHomichi/reborn-kit?rev=b0c9214f3c34cfeae4b80d33721d576c3ee41fd6#b0c9214f3c34cfeae4b80d33721d576c3ee41fd6"
+source = "git+https://github.com/TusanHomichi/reborn-kit?rev=8bc2c6596888b5b3294842fe69f51d23158b12f0#8bc2c6596888b5b3294842fe69f51d23158b12f0"
 
 [[package]]
 name = "lalrpop-util"

@@ -15,10 +15,13 @@ use std::sync::Arc;
 
 use audible_core::{MusicTrack, SfxCue};
 use audible_schema::{AudioSettings, AudioSource, NesAudioFilter};
+use kit_audio::pcm::linear_gain_percent;
 use kit_pack::loader::Content;
 use kit_pack::source::RelPath;
 
-pub use apu::{AUDIO_SAMPLE_RATE, NesApu, nsf_stream, render_nsf_pcm, silent_nes_stream};
+pub use apu::{
+    AUDIO_SAMPLE_RATE, NesApu, NsfStreamError, nsf_stream, render_nsf_pcm, silent_nes_stream,
+};
 pub use audible_core::ApuWrite;
 pub use kit_audio::{
     AudioError, DecodedPcm, ExternalMusicSource, LiveSendError, LiveStreamStats, PcmSampleSource,
@@ -97,10 +100,10 @@ impl AudioRouter {
                 sfx: 0.0,
             };
         }
-        let master = f32::from(settings.master_volume.min(100)) / 100.0;
-        let music = master * (f32::from(settings.music_volume.min(100)) / 100.0);
-        let sfx = master * (f32::from(settings.sfx_volume.min(100)) / 100.0);
-        ChannelGains { music, sfx }
+        ChannelGains {
+            music: linear_gain_percent(settings.master_volume, settings.music_volume),
+            sfx: linear_gain_percent(settings.master_volume, settings.sfx_volume),
+        }
     }
 
     /// Resolves `track` against optional mounted `content` using `settings`.

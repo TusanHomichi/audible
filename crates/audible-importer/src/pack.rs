@@ -6,11 +6,12 @@
 //! Creating missing parent directories can leave empty parents on failure.
 
 use audible_schema::chr::{self, BANK, ChrError};
-use audible_schema::ext::{CHR_BANKS, chr_sheet};
+use audible_schema::ext::{AudibleExt, CHR_BANKS, chr_sheet};
 use audible_schema::{League, mount};
 use kit_diag::SourceMap;
 use kit_pack::loader::LoadOptions;
-use serde_json::{Value, json};
+use kit_pack::{PackKind, PackManifest};
+use serde_json::Value;
 use std::fmt;
 use std::io::{self, Write};
 use std::path::Path;
@@ -52,18 +53,21 @@ impl Manifest {
     /// `mod.json`.
     #[must_use]
     pub fn to_value(&self) -> Value {
-        let mut m = json!({
-            "schema_version": 1,
-            "id": self.id,
-            "name": self.name,
-            "version": self.version,
-            "kind": self.kind,
-            "description": self.description,
-        });
-        if !self.authors.is_empty() {
-            m["authors"] = json!(self.authors);
-        }
-        m
+        let kind = match self.kind {
+            "base" => PackKind::Base,
+            "sandbox" => PackKind::Sandbox,
+            "total_conversion" => PackKind::TotalConversion,
+            "overlay" => PackKind::Overlay,
+            other => panic!("unsupported pack kind `{other}`"),
+        };
+        let manifest =
+            PackManifest::<AudibleExt>::try_new(&self.id, &self.name, &self.version, kind)
+                .expect("manifest id and semver version are valid")
+                .with_authors(self.authors.clone())
+                .with_description(&self.description);
+        manifest
+            .to_value_compact_game()
+            .expect("manifest serializes to JSON")
     }
 }
 

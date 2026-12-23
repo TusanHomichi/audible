@@ -1,13 +1,12 @@
 //! Byte-for-byte 8 KiB battery-backed `SaveRam` (`$6000..=$7FFF`) lockstep
-//! verification on top of [`kit_oracle::backend::SaveRam`].
+//! verification on top of [`kit_oracle::verify`].
 
 use std::fmt;
-use std::num::NonZeroU32;
 
 use audible_core::{SAVE_RAM_LEN, SaveClassifier, StartupCondition};
 use kit_oracle::backend::SaveRam;
-use kit_oracle::lockstep::{self, Position, RunError};
-use kit_oracle::sha256;
+use kit_oracle::lockstep::{Position, RunError};
+use kit_oracle::verify as kit_verify;
 
 /// First difference between reference (`expected`) and candidate (`actual`)
 /// battery-backed save RAM images.
@@ -73,34 +72,44 @@ impl fmt::Display for SaveRamMismatch {
     }
 }
 
+fn map_mismatch(m: kit_verify::SaveRamMismatch<StartupCondition>) -> SaveRamMismatch {
+    match m {
+        kit_verify::SaveRamMismatch::Presence {
+            expected_present,
+            actual_present,
+        } => SaveRamMismatch::Presence {
+            expected_present,
+            actual_present,
+        },
+        kit_verify::SaveRamMismatch::Length { expected, actual } => {
+            SaveRamMismatch::Length { expected, actual }
+        }
+        kit_verify::SaveRamMismatch::Byte { offset } => SaveRamMismatch::Byte { offset },
+        kit_verify::SaveRamMismatch::Classification { expected, actual } => {
+            SaveRamMismatch::Classification { expected, actual }
+        }
+    }
+}
+
 /// Compares two optional 8 KiB battery-backed save RAM snapshots byte-for-byte.
 ///
 /// Fails closed if either present image has length other than [`SAVE_RAM_LEN`].
 #[must_use]
 pub fn compare_save_ram(expected: Option<&[u8]>, actual: Option<&[u8]>) -> Option<SaveRamMismatch> {
-    match (expected, actual) {
-        (None, None) => None,
-        (Some(_), None) => Some(SaveRamMismatch::Presence {
-            expected_present: true,
-            actual_present: false,
-        }),
-        (None, Some(_)) => Some(SaveRamMismatch::Presence {
-            expected_present: false,
-            actual_present: true,
-        }),
-        (Some(exp), Some(act)) => {
-            if exp.len() != SAVE_RAM_LEN || act.len() != SAVE_RAM_LEN {
-                return Some(SaveRamMismatch::Length {
-                    expected: exp.len(),
-                    actual: act.len(),
-                });
-            }
-            if let Some(offset) = exp.iter().zip(act).position(|(a, b)| a != b) {
-                return Some(SaveRamMismatch::Byte { offset });
-            }
-            None
+    kit_verify::compare_save_ram(expected, actual, Some(SAVE_RAM_LEN)).map(|m| match m {
+        kit_verify::SaveRamMismatch::Presence {
+            expected_present,
+            actual_present,
+        } => SaveRamMismatch::Presence {
+            expected_present,
+            actual_present,
+        },
+        kit_verify::SaveRamMismatch::Length { expected, actual } => {
+            SaveRamMismatch::Length { expected, actual }
         }
-    }
+        kit_verify::SaveRamMismatch::Byte { offset } => SaveRamMismatch::Byte { offset },
+        kit_verify::SaveRamMismatch::Classification { .. } => unreachable!("no classifier"),
+    })
 }
 
 /// Failure during `SaveRam` observation or comparison.
@@ -156,49 +165,35 @@ where
     R: SaveRam,
     C: SaveRam<Input = R::Input>,
 {
-    let mut final_sha256 = None;
-    let mut final_classification = None;
-    let position = lockstep::run_with_setup(
-        lockstep::by_boundary(reference),
-        lockstep::by_boundary(candidate),
-        inputs,
-        NonZeroU32::MIN,
-        |_, _, _, _| Ok(()),
-        |_, reference, candidate| {
-            let exp = reference
-                .save_ram()
-                .map_err(SaveObserveError::ReferenceSaveRam)?;
-            let act = candidate
-                .save_ram()
-                .map_err(SaveObserveError::CandidateSaveRam)?;
-            if let Some(mismatch) = compare_save_ram(exp.as_deref(), act.as_deref()) {
-                return Err(SaveObserveError::Mismatch(mismatch));
-            }
-            if let Some(cls) = classifier {
-                let exp_c = cls
-                    .classify(exp.as_deref())
-                    .expect("compare_save_ram verified SAVE_RAM_LEN");
-                let act_c = cls
-                    .classify(act.as_deref())
-                    .expect("compare_save_ram verified SAVE_RAM_LEN");
-                if exp_c != act_c {
-                    return Err(SaveObserveError::Mismatch(
-                        SaveRamMismatch::Classification {
-                            expected: exp_c,
-                            actual: act_c,
-                        },
-                    ));
+    let classify = classifier
+        .map(|cls| move |bytes: Option<&[u8]>| cls.classify(bytes).map_err(|e| e.to_string()));
+    let verified =
+        kit_verify::verify_save_ram(reference, candidate, inputs, Some(SAVE_RAM_LEN), classify)
+            .map_err(|err| match err {
+                RunError::Reference(pos, e) => RunError::Reference(pos, e),
+                RunError::Candidate(pos, e) => RunError::Candidate(pos, e),
+                RunError::Observation(pos, obs) => {
+                    let mapped = match obs {
+                        kit_verify::SaveObserveError::ReferenceSaveRam(e) => {
+                            SaveObserveError::ReferenceSaveRam(e)
+                        }
+                        kit_verify::SaveObserveError::CandidateSaveRam(e) => {
+                            SaveObserveError::CandidateSaveRam(e)
+                        }
+                        kit_verify::SaveObserveError::Mismatch(m) => {
+                            SaveObserveError::Mismatch(map_mismatch(m))
+                        }
+                        kit_verify::SaveObserveError::Classify(msg) => {
+                            unreachable!("compare_save_ram verified SAVE_RAM_LEN: {msg}")
+                        }
+                    };
+                    RunError::Observation(pos, mapped)
                 }
-                final_classification = Some(act_c);
-            }
-            final_sha256 = act.as_deref().map(sha256);
-            Ok(())
-        },
-    )?;
-
+                _ => unreachable!("unexpected RunError variant"),
+            })?;
     Ok(SaveRamVerified {
-        position,
-        final_sha256,
-        final_classification,
+        position: verified.position,
+        final_sha256: verified.final_sha256,
+        final_classification: verified.final_classification,
     })
 }

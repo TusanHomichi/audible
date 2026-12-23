@@ -25,22 +25,12 @@ fn repo() -> PathBuf {
 #[test]
 fn committed_schemas_are_fresh_and_valid_draft_2020_12() {
     let dir = repo().join(schemas::DIR);
-    let generated = schemas::generate();
-    let on_disk: BTreeSet<String> = std::fs::read_dir(&dir)
-        .expect("schemas/ exists")
-        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
-        .filter(|n| n.ends_with(".schema.json"))
-        .collect();
-    let want: BTreeSet<String> = generated.iter().map(|(n, _)| n.clone()).collect();
-    assert_eq!(want.len(), generated.len(), "two schemas share a file name");
-    assert_eq!(on_disk, want, "rerun gen-schemas");
-    for (name, schema) in &generated {
+    let set = schemas::schema_set();
+    if let Err(issues) = set.check(&dir) {
+        panic!("schemas/ is stale ({issues:?}); rerun gen-schemas");
+    }
+    for (name, schema) in set.entries() {
         jsonschema::meta::validate(schema).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let text = std::fs::read_to_string(dir.join(name)).expect("reads");
-        assert!(
-            text == schemas::render(schema),
-            "{name} is stale; rerun gen-schemas"
-        );
     }
 }
 

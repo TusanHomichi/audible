@@ -66,8 +66,9 @@ fn dump_frame(
         return Ok(());
     };
     session.render(fb);
-    let mut ppm = format!("P6\n{NES_WIDTH} {NES_HEIGHT}\n255\n").into_bytes();
-    ppm.extend_from_slice(fb.as_rgb24());
+    let img = kit_oracle::Rgb24::new(NES_WIDTH, NES_HEIGHT, fb.as_rgb24())
+        .map_err(|e| format!("NES framebuffer invalid: {e}"))?;
+    let ppm = kit_oracle::encode_ppm(img);
     let path = dir.join(format!("{name}.ppm"));
     fs::write(&path, ppm).map_err(|err| format!("{}: {err}", path.display()))
 }

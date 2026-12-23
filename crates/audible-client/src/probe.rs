@@ -354,17 +354,15 @@ pub fn verify_probe_observation(
 ///
 /// Returns [`ClientError::ProbeDecode`] if `rgb24.len() != PROBE_RGB_LEN`.
 pub fn encode_ppm(rgb24: &[u8]) -> Result<Vec<u8>, ClientError> {
-    if rgb24.len() != PROBE_RGB_LEN {
-        return Err(ClientError::ProbeDecode(format!(
-            "probe RGB24 length {} does not match expected {PROBE_RGB_LEN}",
-            rgb24.len()
-        )));
-    }
-    let header = format!("P6\n{PROBE_WIDTH} {PROBE_HEIGHT}\n255\n");
-    let mut out = Vec::with_capacity(header.len() + rgb24.len());
-    out.extend_from_slice(header.as_bytes());
-    out.extend_from_slice(rgb24);
-    Ok(out)
+    let img = kit_oracle::Rgb24::new(PROBE_WIDTH as usize, PROBE_HEIGHT as usize, rgb24).map_err(
+        |_| {
+            ClientError::ProbeDecode(format!(
+                "probe RGB24 length {} does not match expected {PROBE_RGB_LEN}",
+                rgb24.len()
+            ))
+        },
+    )?;
+    Ok(kit_oracle::encode_ppm(img))
 }
 
 const fn lane_colors(

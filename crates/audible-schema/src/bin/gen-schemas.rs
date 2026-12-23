@@ -29,20 +29,6 @@ fn main() -> ExitCode {
 }
 
 fn write(dir: &std::path::Path) -> std::io::Result<usize> {
-    std::fs::create_dir_all(dir)?;
-    let generated = schemas::generate();
-    for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or_default();
-        if name.ends_with(".schema.json") && !generated.iter().any(|(n, _)| n == name) {
-            std::fs::remove_file(&path)?;
-        }
-    }
-    for (name, schema) in &generated {
-        std::fs::write(dir.join(name), schemas::render(schema))?;
-    }
-    Ok(generated.len())
+    let written = schemas::schema_set().write(dir)?;
+    Ok(written.len())
 }

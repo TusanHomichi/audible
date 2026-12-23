@@ -2,6 +2,8 @@
 //! [`rp2a03`] crate (`Rp2a03`, `NsfPlayer`, `NsfFile`, `Region::Ntsc`,
 //! `OutputFilter::NesAnalog`, `ResampleMode::BandLimited`).
 
+use std::fmt;
+use std::io;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -9,6 +11,45 @@ use std::thread;
 
 use kit_audio::{DecodedPcm, StereoStream};
 use rp2a03::{NsfError, NsfFile, NsfPlayer, OutputFilter, Region, ResampleMode, Rp2a03};
+
+/// Error returned when starting a streaming `.nsf` / `.nsfe` playback worker.
+#[derive(Debug)]
+pub enum NsfStreamError {
+    /// Header validation or parsing of the `.nsf` / `.nsfe` image failed.
+    Nsf(NsfError),
+    /// Spawning the synthesis worker thread failed.
+    Spawn(io::Error),
+}
+
+impl fmt::Display for NsfStreamError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nsf(err) => err.fmt(f),
+            Self::Spawn(err) => write!(f, "failed to spawn audible-nsf worker thread: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for NsfStreamError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Nsf(err) => Some(err),
+            Self::Spawn(err) => Some(err),
+        }
+    }
+}
+
+impl From<NsfError> for NsfStreamError {
+    fn from(err: NsfError) -> Self {
+        Self::Nsf(err)
+    }
+}
+
+impl From<io::Error> for NsfStreamError {
+    fn from(err: io::Error) -> Self {
+        Self::Spawn(err)
+    }
+}
 
 /// Standard host output sample rate (48 kHz stereo) used across Audible's RP2A03 streams.
 pub const AUDIO_SAMPLE_RATE: u32 = 48_000;
@@ -141,17 +182,19 @@ pub fn render_nsf_pcm(
 /// `.nsfe` image via [`rp2a03::NsfPlayer`].
 ///
 /// A lightweight worker thread owns `nsf_bytes` on its stack so `NsfPlayer` can
-/// borrow it safely with zero `unsafe` code; dropping the stream closes the
-/// bounded channel and exits the worker immediately.
+/// borrow it safely with zero `unsafe` code, reusing a fixed pool of stereo
+/// sample buffers to avoid per-block heap allocation churn. Dropping the stream
+/// closes the bounded channels and exits the worker immediately.
 ///
 /// # Errors
 ///
-/// Returns [`NsfError`] if `nsf_bytes` fails header validation.
+/// Returns [`NsfStreamError::Nsf`] if `nsf_bytes` fails header validation, or
+/// [`NsfStreamError::Spawn`] if spawning the synthesis worker thread fails.
 pub fn nsf_stream(
     nsf_bytes: Arc<[u8]>,
     song: Option<u8>,
     filter: OutputFilter,
-) -> Result<StereoStream, NsfError> {
+) -> Result<StereoStream, NsfStreamError> {
     // Validate synchronously before spawning the worker.
     let parsed = NsfFile::parse(&nsf_bytes)?;
     let track_idx = song
@@ -160,9 +203,16 @@ pub fn nsf_stream(
         .min(parsed.total_songs.saturating_sub(1));
 
     const BLOCK_FRAMES: usize = 512;
-    let (tx, rx) = mpsc::sync_channel::<Vec<f32>>(4);
+    const BLOCK_SAMPLES: usize = BLOCK_FRAMES * 2;
+    const POOL_SIZE: usize = 4;
 
-    let _ = thread::Builder::new()
+    let (full_tx, full_rx) = mpsc::sync_channel::<Vec<f32>>(POOL_SIZE);
+    let (free_tx, free_rx) = mpsc::sync_channel::<Vec<f32>>(POOL_SIZE);
+    for _ in 0..POOL_SIZE {
+        let _ = free_tx.send(vec![0.0_f32; BLOCK_SAMPLES]);
+    }
+
+    thread::Builder::new()
         .name("audible-nsf".to_owned())
         .spawn(move || {
             let Ok(mut player) = NsfPlayer::from_bytes(&nsf_bytes) else {
@@ -171,30 +221,33 @@ pub fn nsf_stream(
             player.apu_mut().set_output_filter(filter);
             player.select_track(track_idx);
             let mut scratch = [[0.0_f32; 2]; BLOCK_FRAMES];
-            loop {
+            while let Ok(mut block) = free_rx.recv() {
                 player.render_stereo_f32(AUDIO_SAMPLE_RATE, &mut scratch);
-                let mut block = Vec::with_capacity(BLOCK_FRAMES * 2);
+                block.clear();
                 for &[l, r] in &scratch {
                     block.push(l);
                     block.push(r);
                 }
-                if tx.send(block).is_err() {
+                if full_tx.send(block).is_err() {
                     break;
                 }
             }
-        });
+        })?;
 
-    let mut pending = Vec::<f32>::new();
+    let mut pending: Option<Vec<f32>> = None;
     let mut cursor = 0usize;
     Ok(StereoStream::new(
         NonZeroU32::new(AUDIO_SAMPLE_RATE).expect("non-zero rate"),
         move |out| {
             let mut written = 0usize;
             while written < out.len() {
-                if cursor >= pending.len() {
-                    match rx.recv() {
+                if pending.as_ref().is_none_or(|buf| cursor >= buf.len()) {
+                    if let Some(old) = pending.take() {
+                        let _ = free_tx.send(old);
+                    }
+                    match full_rx.recv() {
                         Ok(block) => {
-                            pending = block;
+                            pending = Some(block);
                             cursor = 0;
                         }
                         Err(_) => {
@@ -203,12 +256,14 @@ pub fn nsf_stream(
                         }
                     }
                 }
-                let avail = pending.len() - cursor;
-                let need = out.len() - written;
-                let take = avail.min(need);
-                out[written..written + take].copy_from_slice(&pending[cursor..cursor + take]);
-                cursor += take;
-                written += take;
+                if let Some(buf) = pending.as_deref() {
+                    let avail = buf.len() - cursor;
+                    let need = out.len() - written;
+                    let take = avail.min(need);
+                    out[written..written + take].copy_from_slice(&buf[cursor..cursor + take]);
+                    cursor += take;
+                    written += take;
+                }
             }
         },
     ))
