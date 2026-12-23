@@ -1,0 +1,85 @@
+{
+  "conary": "note v1",
+  "change": "6z8m16dxey8qv7srg6e7gec3zq",
+  "repo": {
+    "owner": "TusanHomichi",
+    "name": "audible"
+  },
+  "pr": 30,
+  "url": "https://github.com/TusanHomichi/audible/pull/30",
+  "summary": "kit: adopt live audio transport, pcm verification, and bevy audio assets",
+  "task": null,
+  "author": {
+    "kind": "agent",
+    "login": "TusanHomichi",
+    "id": 41281403,
+    "session": null
+  },
+  "landing": {
+    "revision": "6aac352e99f79d537e30537a93e5cefc234228a2838ca700dec470504228f7da",
+    "before": "c803561019c2622fdb35b008f1624267517b082b",
+    "after": "a31c113c21023d2d03e5772166cac7f3accd479d",
+    "by": {
+      "kind": "merge",
+      "login": "TusanHomichi",
+      "id": 41281403
+    },
+    "at": 1798009647000
+  },
+  "evidence": [
+    {
+      "kind": "ci",
+      "check": "attest / attest",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51269297809/job/158374067069"
+    },
+    {
+      "kind": "ci",
+      "check": "changes",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51269297809/job/158369964069"
+    },
+    {
+      "kind": "ci",
+      "check": "rust",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51269297809/job/158369963993"
+    },
+    {
+      "kind": "ci",
+      "check": "links",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51269297809/job/158369963522"
+    },
+    {
+      "kind": "ci",
+      "check": "house",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51269296982/job/158369959561"
+    },
+    {
+      "kind": "ci",
+      "check": "house/title (#30)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51269296982"
+    },
+    {
+      "kind": "ci",
+      "check": "house/file-size (#30)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51269296982"
+    },
+    {
+      "kind": "ci",
+      "check": "house/branch (#30)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51269296982"
+    },
+    {
+      "kind": "ci",
+      "check": "house/mention (#30)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/51269296982"
+    }
+  ]
+}
