@@ -37,18 +37,31 @@
 //! # Ok::<(), audible_core::StartError>(())
 //! ```
 
+pub mod audio;
 pub mod clock;
+pub mod field;
+pub mod game;
+pub mod league;
 pub mod menu;
 pub mod pad;
+pub mod ppu;
 pub mod save;
 pub mod start;
 
+pub use audio::{AudioEvent, MusicTrack, SfxCue};
 pub use clock::{ClockStep, PadClock, PadSample};
+pub use field::{ControlMode, MatchPhase, MatchState, TeamSide, TeamStats};
+pub use game::{GameScreen, GameSession, Standing};
+pub use league::{
+    AllStarSlot, FormationSet, KitPalette, LEAGUE_TEAMS, LeagueData, OffenseStyle, POSITION_LABELS,
+    PlayMenuEntry, PlayerData, ROSTER_SLOTS, ScheduleGame, TeamData, TeamUniform,
+};
 pub use menu::{
     CHOICE_COUNT, CURSOR_SPRITE_Y_BASE, CURSOR_SPRITE_Y_HIDDEN, CURSOR_SPRITE_Y_STEP, CursorError,
     CursorEvent, FourChoiceCursor, REPEAT_INITIAL_TICKS, REPEAT_INTERVAL_TICKS,
 };
 pub use pad::Pad;
+pub use ppu::{FrameBuffer, NES_HEIGHT, NES_PALETTE, NES_RGB_LEN, NES_WIDTH, nes_color};
 pub use save::{
     SAVE_CHECKSUM_RANGE, SAVE_HEADER_LEN, SAVE_HEADER_RANGE, SAVE_PROTECTED_SPANS, SAVE_RAM_LEN,
     SaveClassifier, SaveError,

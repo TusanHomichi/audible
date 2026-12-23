@@ -1,98 +1,115 @@
-//! `audible-client`: synthetic input and telemetry-probe readback diagnostic CLI
-//! for Audible's startup clock on `kit-bevy-host`.
+//! `audible-client`: Bevy 0.20.1 playable NES football client (256x240 PPU +
+//! Ricoh RP2A03 hardware audio), headless smoke verifier, and startup
+//! input/readback diagnostic CLI.
 
+use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use audible_client::game_host::{WindowLaunchConfig, run_windowed};
 use audible_client::probe::encode_ppm;
 use audible_client::scenario::{DiagnosticMode, DiagnosticOptions, run_diagnostic};
+use audible_client::smoke::run_pack_smoke_with_dump;
 use audible_core::StartupCondition;
 use audible_verify::CursorObservation;
+use clap::{Parser, Subcommand, ValueEnum};
 
-const USAGE: &str = "\
-usage: audible-client [--mode inert|gpu] [--condition initial|corrupted|valid]
-                      [--choice 0..3] [--dump-ppm <path>] [--help]";
-
-struct CliArgs {
-    options: DiagnosticOptions,
-    dump_ppm: Option<PathBuf>,
-    help: bool,
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliDiagnosticMode {
+    Inert,
+    Gpu,
 }
 
-fn parse_args() -> Result<CliArgs, String> {
-    let mut options = DiagnosticOptions::default();
-    let mut dump_ppm = None;
-    let mut args = std::env::args_os().skip(1);
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliCondition {
+    Initial,
+    Corrupted,
+    Valid,
+}
 
-    while let Some(raw) = args.next() {
-        let flag = raw
-            .to_str()
-            .ok_or_else(|| format!("non-UTF-8 argument: {}", raw.to_string_lossy()))?;
-        match flag {
-            "-h" | "--help" => {
-                return Ok(CliArgs {
-                    options,
-                    dump_ppm,
-                    help: true,
-                });
-            }
-            "--mode" => {
-                let value = next_str(&mut args, "--mode")?;
-                options.mode = match value.as_str() {
-                    "inert" => DiagnosticMode::Inert,
-                    "gpu" => DiagnosticMode::SoftwareVulkan,
-                    other => {
-                        return Err(format!(
-                            "invalid --mode '{other}': expected 'inert' or 'gpu'"
-                        ));
-                    }
-                };
-            }
-            "--condition" => {
-                let value = next_str(&mut args, "--condition")?;
-                options.condition = match value.as_str() {
-                    "initial" => StartupCondition::InitialOrBadHeader,
-                    "corrupted" => StartupCondition::CorruptedPayload,
-                    "valid" => StartupCondition::ValidExisting,
-                    other => {
-                        return Err(format!(
-                            "invalid --condition '{other}': expected 'initial', 'corrupted', or 'valid'"
-                        ));
-                    }
-                };
-            }
-            "--choice" => {
-                let value = next_str(&mut args, "--choice")?;
-                options.choice = value
-                    .parse::<u8>()
-                    .map_err(|_| format!("invalid --choice '{value}': expected 0..=3"))?;
-            }
-            "--dump-ppm" => {
-                let path = args
-                    .next()
-                    .ok_or_else(|| "missing path after --dump-ppm".to_owned())?;
-                dump_ppm = Some(PathBuf::from(path));
-            }
-            other => return Err(format!("unknown argument '{other}'")),
+impl From<CliCondition> for StartupCondition {
+    fn from(value: CliCondition) -> Self {
+        match value {
+            CliCondition::Initial => Self::InitialOrBadHeader,
+            CliCondition::Corrupted => Self::CorruptedPayload,
+            CliCondition::Valid => Self::ValidExisting,
         }
     }
-
-    Ok(CliArgs {
-        options,
-        dump_ppm,
-        help: false,
-    })
 }
 
-fn next_str(
-    args: &mut impl Iterator<Item = std::ffi::OsString>,
-    flag: &str,
-) -> Result<String, String> {
-    let raw = args
-        .next()
-        .ok_or_else(|| format!("missing value after {flag}"))?;
-    raw.into_string()
-        .map_err(|bad| format!("non-UTF-8 value for {flag}: {}", bad.to_string_lossy()))
+#[derive(Debug, Parser)]
+#[command(
+    name = "audible-client",
+    about = "Audible: clean-room Rust + Bevy NES football engine with Ricoh RP2A03 hardware audio"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+
+    /// Content pack directories in load order (earliest = root; defaults to packs/base or packs/sandbox).
+    #[arg(long = "pack")]
+    packs: Vec<PathBuf>,
+
+    /// Path to persisted `settings.json` [default: settings.json].
+    #[arg(long)]
+    settings: Option<PathBuf>,
+
+    /// Initial integer window scale (1..=8 multiple of 256x240, default 3 = 768x720).
+    #[arg(long)]
+    scale: Option<u8>,
+
+    /// Finite presented frame cap for bounded verification runs.
+    #[arg(long)]
+    max_frames: Option<NonZeroU64>,
+
+    /// Disable OS audio output device.
+    #[arg(long)]
+    mute_device: bool,
+
+    /// Backward-compatible startup diagnostic backend (`inert` or `gpu`).
+    #[arg(long, value_enum)]
+    mode: Option<CliDiagnosticMode>,
+
+    /// Startup save condition (`initial`, `corrupted`, or `valid`).
+    #[arg(long, value_enum)]
+    condition: Option<CliCondition>,
+
+    /// Backward-compatible diagnostic four-choice menu row (`0..=3`).
+    #[arg(long)]
+    choice: Option<u8>,
+
+    /// Backward-compatible diagnostic final 24x16 telemetry probe PPM output path.
+    #[arg(long)]
+    dump_ppm: Option<PathBuf>,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Launch the playable windowed Bevy 0.20.1 NES game (default when no subcommand is given).
+    Play,
+    /// Run a headless end-to-end smoke check (pack mount, 60Hz match, 256x240 PPU, RP2A03 audio).
+    Smoke {
+        /// Optional output directory to write 256x240 PPM screenshots of each screen.
+        #[arg(long)]
+        dump_dir: Option<PathBuf>,
+        /// Optional pack directories in load order (defaults to packs/base or packs/sandbox).
+        packs: Vec<PathBuf>,
+    },
+    /// Run the synthetic startup input and 24x16 telemetry-probe readback diagnostic.
+    Diagnostic {
+        /// Execution backend (`inert` or `gpu`).
+        #[arg(long, value_enum, default_value_t = CliDiagnosticMode::Inert)]
+        mode: CliDiagnosticMode,
+        /// Startup save condition (`initial`, `corrupted`, or `valid`).
+        #[arg(long, value_enum, default_value_t = CliCondition::Valid)]
+        condition: CliCondition,
+        /// Target four-choice menu row (`0..=3`).
+        #[arg(long, default_value_t = 2)]
+        choice: u8,
+        /// Optional output path for the final 24x16 RGB24 telemetry probe PPM image.
+        #[arg(long)]
+        dump_ppm: Option<PathBuf>,
+    },
 }
 
 fn format_cursor(cursor: Option<CursorObservation>) -> String {
@@ -107,8 +124,8 @@ fn format_cursor(cursor: Option<CursorObservation>) -> String {
     }
 }
 
-fn run(cli: CliArgs) -> Result<(), String> {
-    let report = run_diagnostic(cli.options).map_err(|err| err.to_string())?;
+fn run_diag(options: DiagnosticOptions, dump_ppm: Option<PathBuf>) -> Result<(), String> {
+    let report = run_diagnostic(options).map_err(|err| err.to_string())?;
 
     println!(
         "audible-client: mode={:?} condition={:?} choice={}",
@@ -142,7 +159,7 @@ fn run(cli: CliArgs) -> Result<(), String> {
         report.final_stage,
     );
 
-    if let Some(path) = cli.dump_ppm {
+    if let Some(path) = dump_ppm {
         let ppm = encode_ppm(&report.final_rgb24).map_err(|err| err.to_string())?;
         kit_io::publish_new(&path, &ppm).map_err(|err| format!("{}: {err}", path.display()))?;
         println!("wrote synthetic telemetry probe PPM to {}", path.display());
@@ -150,18 +167,85 @@ fn run(cli: CliArgs) -> Result<(), String> {
     Ok(())
 }
 
-fn main() -> ExitCode {
-    let cli = match parse_args() {
-        Ok(cli) => cli,
-        Err(err) => {
-            eprintln!("audible-client: {err}\n{USAGE}");
-            return ExitCode::from(2);
+fn run(cli: Cli) -> Result<(), String> {
+    match cli.command {
+        Some(Command::Smoke { dump_dir, packs }) => {
+            let effective = if packs.is_empty() { cli.packs } else { packs };
+            let summary = run_pack_smoke_with_dump(&effective, dump_dir.as_deref())?;
+            println!("{}", summary.format_report());
+            Ok(())
         }
-    };
-    if cli.help {
-        println!("{USAGE}");
-        return ExitCode::SUCCESS;
+        Some(Command::Diagnostic {
+            mode,
+            condition,
+            choice,
+            dump_ppm,
+        }) => {
+            let options = DiagnosticOptions {
+                mode: match mode {
+                    CliDiagnosticMode::Inert => DiagnosticMode::Inert,
+                    CliDiagnosticMode::Gpu => DiagnosticMode::SoftwareVulkan,
+                },
+                condition: condition.into(),
+                choice,
+            };
+            run_diag(options, dump_ppm)
+        }
+        Some(Command::Play) => run_windowed(WindowLaunchConfig {
+            packs: cli.packs,
+            settings_path: cli
+                .settings
+                .unwrap_or_else(|| PathBuf::from(kit_settings::SETTINGS_FILE)),
+            condition: cli
+                .condition
+                .map_or(StartupCondition::ValidExisting, Into::into),
+            scale_override: cli.scale,
+            max_frames: cli.max_frames,
+            mute_device: cli.mute_device,
+        }),
+        None => {
+            // Preserve compatibility with legacy top-level diagnostic CLI flags
+            // (`--mode`, `--choice`, `--dump-ppm`, or bare `--condition` without `--pack`/`--scale`).
+            if cli.mode.is_some()
+                || cli.choice.is_some()
+                || cli.dump_ppm.is_some()
+                || (cli.condition.is_some()
+                    && cli.packs.is_empty()
+                    && cli.scale.is_none()
+                    && cli.max_frames.is_none()
+                    && cli.settings.is_none())
+            {
+                let options = DiagnosticOptions {
+                    mode: match cli.mode.unwrap_or(CliDiagnosticMode::Inert) {
+                        CliDiagnosticMode::Inert => DiagnosticMode::Inert,
+                        CliDiagnosticMode::Gpu => DiagnosticMode::SoftwareVulkan,
+                    },
+                    condition: cli
+                        .condition
+                        .map_or(StartupCondition::ValidExisting, Into::into),
+                    choice: cli.choice.unwrap_or(2),
+                };
+                run_diag(options, cli.dump_ppm)
+            } else {
+                run_windowed(WindowLaunchConfig {
+                    packs: cli.packs,
+                    settings_path: cli
+                        .settings
+                        .unwrap_or_else(|| PathBuf::from(kit_settings::SETTINGS_FILE)),
+                    condition: cli
+                        .condition
+                        .map_or(StartupCondition::ValidExisting, Into::into),
+                    scale_override: cli.scale,
+                    max_frames: cli.max_frames,
+                    mute_device: cli.mute_device,
+                })
+            }
+        }
     }
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
     match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {

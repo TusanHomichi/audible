@@ -22,6 +22,9 @@ pub mod rules;
 pub mod schemas;
 pub mod spec;
 
-pub use ext::{AudibleExt, AudibleSettings};
+pub use ext::{
+    AspectMode, AudibleExt, AudibleSettings, AudioSettings, AudioSource, GraphicsSettings,
+    NesAudioFilter, ScalingFilter,
+};
 pub use finding::Finding;
 pub use model::League;

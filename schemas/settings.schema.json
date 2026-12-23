@@ -7,6 +7,155 @@
     },
     "game": {
       "additionalProperties": false,
+      "description": "Audible's block (`\"game\"`) of `settings.json`; the shared mod list lives\nbeside it. Defaults target 1:1 authentic unmodded NES presentation and\nRP2A03 hardware audio.",
+      "properties": {
+        "audio": {
+          "additionalProperties": false,
+          "default": {
+            "master_volume": 80,
+            "music_volume": 80,
+            "mute_on_unfocus": true,
+            "output_filter": "nes_analog",
+            "sfx_volume": 90,
+            "source": "authentic_rp2a03"
+          },
+          "description": "RP2A03 audio and mixer settings.",
+          "properties": {
+            "master_volume": {
+              "default": 80,
+              "description": "Master volume percentage (`0..=100`).",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "music_volume": {
+              "default": 80,
+              "description": "Music volume percentage (`0..=100`).",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "mute_on_unfocus": {
+              "default": true,
+              "description": "Silence audio while the primary window is unfocused.",
+              "type": "boolean"
+            },
+            "output_filter": {
+              "default": "nes_analog",
+              "description": "RP2A03 analog output filter stage (`nes_analog` by default).",
+              "oneOf": [
+                {
+                  "const": "nes_analog",
+                  "description": "Authentic NES hardware 90 Hz / 440 Hz HPF + 14 kHz LPF analog output stage.",
+                  "type": "string"
+                },
+                {
+                  "const": "dc_block",
+                  "description": "Clean DC-blocking high-pass filter only.",
+                  "type": "string"
+                },
+                {
+                  "const": "off",
+                  "description": "Raw unfiltered DAC output.",
+                  "type": "string"
+                }
+              ]
+            },
+            "sfx_volume": {
+              "default": 90,
+              "description": "Sound-effect volume percentage (`0..=100`).",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "source": {
+              "default": "authentic_rp2a03",
+              "description": "Preferred audio source (`authentic_rp2a03` by default).",
+              "oneOf": [
+                {
+                  "const": "authentic_rp2a03",
+                  "description": "Authentic Ricoh RP2A03 APU hardware synthesis (and `.nsf`/`.nsfe` if present).",
+                  "type": "string"
+                },
+                {
+                  "const": "mod_override",
+                  "description": "Prefer external `.ogg`/`.wav` mod overrides when present in mounted packs.",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "graphics": {
+          "additionalProperties": false,
+          "default": {
+            "aspect_mode": "square_pixels",
+            "fullscreen": false,
+            "scaling": "integer",
+            "vsync": true,
+            "window_scale": 3
+          },
+          "description": "Display and viewport settings.",
+          "properties": {
+            "aspect_mode": {
+              "default": "square_pixels",
+              "description": "Aspect ratio mode (`square_pixels` by default for 1:1 output).",
+              "oneOf": [
+                {
+                  "const": "square_pixels",
+                  "description": "Native `256x240` with 1:1 square pixels (1:1 pixel-exact default).",
+                  "type": "string"
+                },
+                {
+                  "const": "ntsc_crt",
+                  "description": "Authentic NTSC NES CRT `8:7` pixel aspect ratio (`4:3` display frame).",
+                  "type": "string"
+                }
+              ]
+            },
+            "fullscreen": {
+              "default": false,
+              "description": "Start in borderless fullscreen.",
+              "type": "boolean"
+            },
+            "scaling": {
+              "default": "integer",
+              "description": "Scaling filter (`integer` by default for 1:1 sharp pixels).",
+              "oneOf": [
+                {
+                  "const": "integer",
+                  "description": "Exact whole-number integer scaling centered in pure black bars.",
+                  "type": "string"
+                },
+                {
+                  "const": "fit",
+                  "description": "Continuous aspect-preserving fit inside the window.",
+                  "type": "string"
+                }
+              ]
+            },
+            "vsync": {
+              "default": true,
+              "description": "Synchronize presentation to vertical blank.",
+              "type": "boolean"
+            },
+            "window_scale": {
+              "default": 3,
+              "description": "Initial integer window scale multiplier (`1..=8`, default `3` -> `768x720`).",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "title": "AudibleSettings",
       "type": "object"
     },
     "mods": {

@@ -1,0 +1,22 @@
+[package]
+name = "audible-audio"
+description = "Pure-Rust NES Ricoh RP2A03 audio synthesizer, NSF player, and mod-override router for Audible."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+audible-core.workspace = true
+audible-schema.workspace = true
+kit-audio.workspace = true
+kit-pack.workspace = true
+rp2a03.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

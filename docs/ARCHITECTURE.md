@@ -23,8 +23,8 @@
 
 - **M0 — Repository & Clean-Room Scaffold** *(done)*: workspace layout, Nix flake + CI workflows, documentation, and placeholder `audible-schema` crate.
 - **M1 — `audible-schema` & `audible-importer`** *(current; [packs](#3-packs-m1))*: US NES ROM verification, MMC3/PRG/CHR decoding, full base-pack extraction (`packs/base/` locally, `packs/sandbox/` original MIT content in repo), and `reborn-kit` table specs + schema generation.
-- **M2 — `audible-core` Simulation & NES Oracle Parity** *(in progress; [core simulation](#4-core-simulation-m2))*: Bevy-free 60Hz play/season simulation cross-checked against an out-of-tree dev-only NES emulator oracle.
-- **M3 — Bevy client** (in progress). [`audible-client`](../crates/audible-client/src/lib.rs) feeds keyboard edges into `StartMachine` on fixed ticks. The [startup diagnostic](../README.md#check-input-and-display-timing) encodes `audible-verify::Observation` in a synthetic image and checks the pixels read back through `kit-bevy-host`. The game display, audio, settings and mod manager remain future work.
+- **M2 — `audible-core` Simulation & NES Oracle Parity** *(in progress; [core simulation](#4-core-simulation-m2))*: Bevy-free 60Hz startup timing (oracle-verified against an out-of-tree dev-only `jgenesis` NES emulator), `256×240` NES 2C02 software PPU renderer, Preseason/Season/Pro Bowl/Team Data flows, and 11-on-11 on-field football simulation.
+- **M3 — Bevy client & RP2A03 audio** *(in progress)*. [`audible-audio`](../crates/audible-audio/src/lib.rs) wires the clean-room `rp2a03` Ricoh RP2A03/RP2A07 APU + `.nsf`/`.nsfe` player onto `kit-audio`, defaulting to authentic NTSC `NesAnalog` hardware synthesis for unmodded play. [`audible-client`](../crates/audible-client/src/lib.rs) launches the playable `256×240` 1:1 integer-scaled Bevy 0.20.1 window (`kit-viewport`, `kit-bevy-shell`, `kit-settings`, live RP2A03 audio bridge), runs the headless `smoke` verifier, and preserves the [startup diagnostic](../README.md#check-input-and-display-timing) (`audible-verify::Observation` readback via `kit-bevy-host`).
 
 ---
 
