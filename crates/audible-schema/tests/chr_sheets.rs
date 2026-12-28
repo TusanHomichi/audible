@@ -196,3 +196,109 @@ fn valid_art_overlays_mount_through_load_and_check_and_keep_saves_vanilla() {
         ["art"]
     );
 }
+
+#[test]
+fn catalog_load_plan_and_check_plan_mount_and_validate() {
+    use audible_schema::AudibleExt;
+    use kit_pack::catalog::PackCatalog;
+    use kit_pack::resolver::PlanStatus;
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let base = tmp.path().join("base");
+    base_root(&base, &[]);
+    let art = tmp.path().join("art");
+    art_overlay(&art, "art", new_art());
+
+    let mut catalog =
+        PackCatalog::<AudibleExt>::open_dirs([base.as_path(), art.as_path()]).expect("open_dirs");
+    let plan = catalog.plan_in_order(&[]);
+    assert_eq!(plan.status, PlanStatus::Ready);
+
+    let loaded = mount::load_plan(&mut catalog, &plan, &LoadOptions::default()).expect("load_plan");
+    let checked =
+        mount::check_plan(&mut catalog, &plan, &LoadOptions::default()).expect("check_plan");
+    assert_eq!(loaded.league, checked.league);
+    assert_eq!(loaded.chr, checked.chr);
+}
+
+#[test]
+fn stale_ready_plan_is_rejected_when_rescanned_overlay_adds_missing_dependency_or_conflict() {
+    use audible_schema::AudibleExt;
+    use kit_pack::catalog::PackCatalog;
+    use kit_pack::resolver::PlanStatus;
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let base = tmp.path().join("base");
+    base_root(&base, &[]);
+    let art = tmp.path().join("art");
+    art_overlay(&art, "art", new_art());
+
+    let catalog =
+        PackCatalog::<AudibleExt>::open_dirs([base.as_path(), art.as_path()]).expect("open_dirs");
+    let stale_plan = catalog.plan_in_order(&[]);
+    assert_eq!(stale_plan.status, PlanStatus::Ready);
+
+    // Mutate the overlay manifest on disk to require a missing pack, then rescan.
+    let missing_dep = json!({
+        "schema_version": 1,
+        "id": "art",
+        "name": "art",
+        "version": "0.1.0",
+        "kind": "overlay",
+        "requires": { "missing-pack": "^1.0.0" }
+    });
+    std::fs::write(
+        art.join("mod.json"),
+        serde_json::to_vec_pretty(&missing_dep).expect("json"),
+    )
+    .expect("write missing-dep manifest");
+
+    let mut rescanned_missing =
+        PackCatalog::<AudibleExt>::open_dirs([base.as_path(), art.as_path()])
+            .expect("rescan missing dep");
+    assert!(
+        mount::load_plan(&mut rescanned_missing, &stale_plan, &LoadOptions::default()).is_err(),
+        "load_plan must reject stale plan after overlay introduces a missing dependency"
+    );
+    assert!(
+        mount::check_plan(&mut rescanned_missing, &stale_plan, &LoadOptions::default()).is_err(),
+        "check_plan must reject stale plan after overlay introduces a missing dependency"
+    );
+
+    // Mutate the overlay manifest on disk to conflict with the active root, then rescan.
+    let conflict = json!({
+        "schema_version": 1,
+        "id": "art",
+        "name": "art",
+        "version": "0.1.0",
+        "kind": "overlay",
+        "conflicts": { "base": "*" }
+    });
+    std::fs::write(
+        art.join("mod.json"),
+        serde_json::to_vec_pretty(&conflict).expect("json"),
+    )
+    .expect("write conflict manifest");
+
+    let mut rescanned_conflict =
+        PackCatalog::<AudibleExt>::open_dirs([base.as_path(), art.as_path()])
+            .expect("rescan conflict");
+    assert!(
+        mount::load_plan(
+            &mut rescanned_conflict,
+            &stale_plan,
+            &LoadOptions::default()
+        )
+        .is_err(),
+        "load_plan must reject stale plan after overlay introduces a conflict"
+    );
+    assert!(
+        mount::check_plan(
+            &mut rescanned_conflict,
+            &stale_plan,
+            &LoadOptions::default()
+        )
+        .is_err(),
+        "check_plan must reject stale plan after overlay introduces a conflict"
+    );
+}

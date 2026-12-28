@@ -19,13 +19,17 @@ use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 use kit_bevy_host::{DEFAULT_FIXED_HZ, PixelDisplaySpec, Rgb24Surface, spawn_pixel_display};
 use kit_bevy_shell::window::{WindowSpec, quit_shortcut_pressed};
 use kit_bevy_shell::{PixelFont, PixelFontMeta};
-use kit_pack::loader::Content;
-use kit_settings::{MigrationContext, Settings, Store};
+use kit_pack::loader::{Content, StackFingerprint};
+use kit_pack::saves::SavePlan;
+use kit_settings::{MigrationScan, Settings, Store};
 use kit_viewport::{Scaling, Size, fit_rect, window_pixels};
 
 use crate::KeyBindings;
 use crate::audio;
-use crate::league_load::{discover_default_pack, load_pack_stack};
+use crate::league_load::{
+    LoadedLeague, audible_reserved_roots, discover_default_catalog, invalid_installed_root_error,
+    load_catalog_plan, open_explicit_pack_catalog,
+};
 
 /// Pixel font metadata for Audible's desktop shell overlays.
 const PIXEL_FONT_META: PixelFontMeta<'static> = PixelFontMeta {
@@ -123,6 +127,9 @@ pub struct GameHostState {
     framebuffer: FrameBuffer,
     bindings: KeyBindings,
     content: Option<Content>,
+    save_plan: Option<SavePlan>,
+    stack_fingerprint: Option<StackFingerprint>,
+    stack_fingerprint_error: Option<String>,
     settings_store: Store<AudibleSettings>,
     frame_dirty: bool,
     show_help: bool,
@@ -135,12 +142,65 @@ pub struct GameHostState {
 }
 
 impl GameHostState {
-    /// Creates a live host state from a loaded league, optional mounted pack
-    /// content, and opened `kit-settings` store.
+    /// Creates a pack-free live host state (for example Minimal League fallback
+    /// or synthetic unit tests). Pack-backed launches must use
+    /// [`Self::from_loaded`] so save isolation and fingerprint diagnostics are
+    /// never silently discarded.
     #[must_use]
     pub fn new(
         league: LeagueData,
+        condition: StartupCondition,
+        settings_store: Store<AudibleSettings>,
+        max_frames: Option<NonZeroU64>,
+    ) -> Self {
+        Self::with_pack_metadata(
+            league,
+            None,
+            None,
+            None,
+            None,
+            condition,
+            settings_store,
+            max_frames,
+        )
+    }
+
+    /// Creates a live host state directly from a [`LoadedLeague`], retaining
+    /// its precomputed save isolation [`SavePlan`] and deterministic
+    /// [`StackFingerprint`] (or explicit fingerprint error).
+    #[must_use]
+    pub fn from_loaded(
+        loaded: LoadedLeague,
+        condition: StartupCondition,
+        settings_store: Store<AudibleSettings>,
+        max_frames: Option<NonZeroU64>,
+    ) -> Self {
+        let (stack_fingerprint, stack_fingerprint_error) = match loaded.stack_fingerprint {
+            Ok(fp) => (Some(fp), None),
+            Err(err) => {
+                warn!("pack stack fingerprint unavailable: {err}");
+                (None, Some(err))
+            }
+        };
+        Self::with_pack_metadata(
+            loaded.league,
+            Some(loaded.content),
+            Some(loaded.save_plan),
+            stack_fingerprint,
+            stack_fingerprint_error,
+            condition,
+            settings_store,
+            max_frames,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn with_pack_metadata(
+        league: LeagueData,
         content: Option<Content>,
+        save_plan: Option<SavePlan>,
+        stack_fingerprint: Option<StackFingerprint>,
+        stack_fingerprint_error: Option<String>,
         condition: StartupCondition,
         settings_store: Store<AudibleSettings>,
         max_frames: Option<NonZeroU64>,
@@ -155,6 +215,9 @@ impl GameHostState {
             framebuffer,
             bindings: KeyBindings::default(),
             content,
+            save_plan,
+            stack_fingerprint,
+            stack_fingerprint_error,
             settings_store,
             frame_dirty: true,
             show_help: false,
@@ -177,6 +240,25 @@ impl GameHostState {
     #[must_use]
     pub fn content(&self) -> Option<&Content> {
         self.content.as_ref()
+    }
+
+    /// Returns the active save isolation [`SavePlan`] if loaded from packs.
+    #[must_use]
+    pub fn save_plan(&self) -> Option<&SavePlan> {
+        self.save_plan.as_ref()
+    }
+
+    /// Returns the deterministic [`StackFingerprint`] if loaded from packs and
+    /// all pack assets were readable.
+    #[must_use]
+    pub fn stack_fingerprint(&self) -> Option<&StackFingerprint> {
+        self.stack_fingerprint.as_ref()
+    }
+
+    /// Returns the explicit error if pack fingerprinting failed on launch.
+    #[must_use]
+    pub fn stack_fingerprint_error(&self) -> Option<&str> {
+        self.stack_fingerprint_error.as_deref()
     }
 
     /// Returns the active persisted [`Settings<AudibleSettings>`].
@@ -230,26 +312,36 @@ struct OverlayText;
 /// Returns an error string if the requested content pack fails to mount or if
 /// display texture allocation fails.
 pub fn run_windowed(config: WindowLaunchConfig) -> Result<(), String> {
-    let pack_paths = if config.packs.is_empty() {
-        discover_default_pack().map(|p| vec![p]).unwrap_or_default()
+    let (loaded, settings_store) = if config.packs.is_empty() {
+        let mut catalog = discover_default_catalog();
+        let scan = MigrationScan::from_catalog(&catalog);
+        let settings_store = Store::<AudibleSettings>::open(&config.settings_path, &scan);
+        if let Some(err) = invalid_installed_root_error(&catalog) {
+            return Err(err);
+        }
+        let loaded = if catalog.found().is_empty() {
+            None
+        } else {
+            let mods = &settings_store.settings().mods;
+            let reserved = audible_reserved_roots();
+            let plan = catalog.plan(&reserved, mods.root.as_ref(), &mods.entries);
+            Some(load_catalog_plan(&mut catalog, &plan)?)
+        };
+        (loaded, settings_store)
     } else {
-        config.packs.clone()
+        let mut catalog = open_explicit_pack_catalog(&config.packs)?;
+        let scan = MigrationScan::from_catalog(&catalog);
+        let settings_store = Store::<AudibleSettings>::open(&config.settings_path, &scan);
+        let reserved = audible_reserved_roots();
+        let plan = catalog.plan_in_order(&reserved);
+        let loaded = load_catalog_plan(&mut catalog, &plan)?;
+        (Some(loaded), settings_store)
     };
 
-    let (league, content, title_suffix) = if pack_paths.is_empty() {
-        (
-            LeagueData::minimal_default(),
-            None,
-            "Minimal League".to_owned(),
-        )
-    } else {
-        let loaded = load_pack_stack(&pack_paths)?;
-        let label = loaded.league.pack_name.clone();
-        (loaded.league, Some(loaded.content), label)
-    };
-
-    let settings_store =
-        Store::<AudibleSettings>::open(&config.settings_path, &MigrationContext::default());
+    let title_suffix = loaded.as_ref().map_or_else(
+        || "Minimal League".to_owned(),
+        |l| l.league.pack_name.clone(),
+    );
     let gfx = settings_store.settings().game.graphics.clone();
     let scale = config.scale_override.unwrap_or(gfx.window_scale);
     let (win_w, win_h) = nes_window_pixel_size(scale);
@@ -270,13 +362,17 @@ pub fn run_windowed(config: WindowLaunchConfig) -> Result<(), String> {
     }
     app.add_plugins(plugins);
 
-    let host_state = GameHostState::new(
-        league,
-        content,
-        config.condition,
-        settings_store,
-        config.max_frames,
-    );
+    let host_state = match loaded {
+        Some(loaded) => {
+            GameHostState::from_loaded(loaded, config.condition, settings_store, config.max_frames)
+        }
+        None => GameHostState::new(
+            LeagueData::minimal_default(),
+            config.condition,
+            settings_store,
+            config.max_frames,
+        ),
+    };
     install_game_client(&mut app, host_state);
     app.run();
     Ok(())

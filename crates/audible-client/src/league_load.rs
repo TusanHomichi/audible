@@ -1,6 +1,7 @@
 //! Content pack discovery and conversion from `audible-schema`'s mounted
 //! [`audible_schema::mount::Mounted`] into dependency-free [`audible_core::LeagueData`].
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use audible_core::{
@@ -8,11 +9,15 @@ use audible_core::{
     RetailBlock4x4, RetailHelmet, RetailNsfTracks, RetailPalettes, RetailPresentation,
     ScheduleGame, TeamData, TeamUniform,
 };
-use audible_schema::League;
 use audible_schema::model::{BaseFormation, OffensePreference, Player, Role, Team};
 use audible_schema::mount::{self, Mounted};
-use kit_diag::SourceMap;
-use kit_pack::loader::{Content, LoadOptions};
+use audible_schema::{AudibleExt, League, PRESENTATION};
+use kit_pack::catalog::PackCatalog;
+use kit_pack::discovery::{IgnoredReason, ScanPath};
+use kit_pack::loader::{Content, LoadOptions, StackFingerprint};
+use kit_pack::manifest::{PackId, PackKind, Relations};
+use kit_pack::resolver::{ModInfo, PlanStatus, ResolvedPlan};
+use kit_pack::saves::{self, SavePlan};
 use kit_pack::source::RelPath;
 use serde::Deserialize;
 
@@ -24,66 +29,317 @@ pub struct LoadedLeague {
     pub content: Content,
     /// Ordered pack directory paths that were mounted.
     pub pack_paths: Vec<PathBuf>,
+    /// Save isolation decision (`Vanilla` vs `Profile { slug }`) computed with
+    /// [`audible_schema::PRESENTATION`].
+    pub save_plan: SavePlan,
+    /// Deterministic SHA-256 fingerprint of the mounted pack stack, or an
+    /// explicit error string if an uncached asset could not be read while
+    /// hashing (for example when playback falls back past an unreadable audio
+    /// file).
+    pub stack_fingerprint: Result<StackFingerprint, String>,
+}
+
+/// Built-in root pack IDs reserved by Audible (`base` and `sandbox`) so a mod
+/// reusing either ID is rejected as a duplicate even when that root is not
+/// installed on this machine.
+#[must_use]
+pub fn audible_reserved_roots() -> Vec<ModInfo> {
+    vec![
+        ModInfo {
+            id: PackId::new("base").expect("valid built-in base id"),
+            version: semver::Version::new(1, 0, 0),
+            kind: PackKind::Base,
+            relations: Relations::default(),
+            source: "reserved built-in root `base`".to_owned(),
+        },
+        ModInfo {
+            id: PackId::new("sandbox").expect("valid built-in sandbox id"),
+            version: semver::Version::new(0, 1, 0),
+            kind: PackKind::Sandbox,
+            relations: Relations::default(),
+            source: "reserved built-in root `sandbox`".to_owned(),
+        },
+    ]
+}
+
+fn root_places_in(base_dir: &Path) -> Vec<ScanPath> {
+    [base_dir.join("packs/base"), base_dir.join("packs/sandbox")]
+        .into_iter()
+        .filter_map(|p| ScanPath::optional_pack(&p))
+        .collect()
+}
+
+fn expected_installed_root_kind(path: &Path) -> Option<PackKind> {
+    let mut comps = path.components().rev();
+    let leaf = comps.next()?.as_os_str();
+    let parent = comps.next()?.as_os_str();
+    if parent != "packs" {
+        return None;
+    }
+    if leaf == "base" {
+        Some(PackKind::Base)
+    } else if leaf == "sandbox" {
+        Some(PackKind::Sandbox)
+    } else {
+        None
+    }
+}
+
+const fn format_ignored_reason(reason: IgnoredReason) -> &'static str {
+    match reason {
+        IgnoredReason::NoDescriptor => "missing mod.json descriptor",
+        IgnoredReason::UnclaimedFile => "plain file is not a supported pack container",
+        _ => "ignored non-pack entry",
+    }
+}
+
+/// Returns a diagnostic naming any installed root pack (`packs/base` or
+/// `packs/sandbox`) in `catalog` that failed discovery or validation, was
+/// ignored as a non-pack entry, or declared a mismatched manifest kind, so
+/// damaged installations are surfaced instead of silently bypassed.
+#[must_use]
+pub fn invalid_installed_root_error(catalog: &PackCatalog<AudibleExt>) -> Option<String> {
+    let mut bad = Vec::new();
+    for inv in catalog.invalid() {
+        if expected_installed_root_kind(Path::new(&inv.source)).is_some() {
+            bad.push(format!("{}: {}", inv.source, inv.error));
+        }
+    }
+    for ign in catalog.ignored() {
+        if expected_installed_root_kind(Path::new(&ign.label)).is_some() {
+            bad.push(format!(
+                "{}: {}",
+                ign.label,
+                format_ignored_reason(ign.reason)
+            ));
+        }
+    }
+    for found in catalog.found() {
+        let expected = found
+            .path
+            .as_deref()
+            .and_then(expected_installed_root_kind)
+            .or_else(|| expected_installed_root_kind(Path::new(&found.label)));
+        if let Some(expected_kind) = expected
+            && found.pack.manifest.kind != expected_kind
+        {
+            bad.push(format!(
+                "{}: expected `{expected_kind}` pack at installed root location, found `{}` (`{}`)",
+                found.label, found.pack.manifest.kind, found.pack.manifest.id
+            ));
+        }
+    }
+    (!bad.is_empty()).then(|| format!("installed root pack failed to load:\n{}", bad.join("\n")))
+}
+
+/// Scans `base_dir` for Audible's trusted root packs (`packs/base`,
+/// `packs/sandbox`) and mod folder (`mods/`) via [`PackCatalog::scan_with_roots`].
+#[must_use]
+pub fn discover_pack_catalog_in(base_dir: &Path) -> PackCatalog<AudibleExt> {
+    let root_places = root_places_in(base_dir);
+    let mod_places = [ScanPath::Folder(base_dir.join("mods"))];
+    PackCatalog::scan_with_roots(&root_places, &mod_places, &[])
+}
+
+/// Discovers Audible's default pack catalog, checking `cwd` first, then the
+/// executable directory and its workspace parent.
+///
+/// If `cwd` contains no installed root or installed-root error (for example
+/// only `mods/`, even if an entry under `cwd/mods` is unreadable), discovery
+/// continues searching the executable-relative locations for roots while
+/// retaining `cwd/mods` as an additional mod scan folder.
+#[must_use]
+pub fn discover_default_catalog_with_fallback(
+    cwd_base: &Path,
+    fallback_bases: &[PathBuf],
+) -> PackCatalog<AudibleExt> {
+    let cwd = discover_pack_catalog_in(cwd_base);
+    let cwd_has_root_or_root_err =
+        cwd.default_root(None).is_some() || invalid_installed_root_error(&cwd).is_some();
+    if cwd_has_root_or_root_err {
+        return cwd;
+    }
+
+    for base in fallback_bases {
+        let root_places = root_places_in(base);
+        if root_places.is_empty() {
+            continue;
+        }
+        let mod_places = [
+            ScanPath::Folder(cwd_base.join("mods")),
+            ScanPath::Folder(base.join("mods")),
+        ];
+        let catalog = PackCatalog::scan_with_roots(&root_places, &mod_places, &[]);
+        if catalog.default_root(None).is_some() || invalid_installed_root_error(&catalog).is_some()
+        {
+            return catalog;
+        }
+    }
+    cwd
+}
+
+/// Discovers Audible's default pack catalog, checking the current working
+/// directory first, then the executable directory and its workspace parent.
+#[must_use]
+pub fn discover_default_catalog() -> PackCatalog<AudibleExt> {
+    let mut fallbacks = Vec::new();
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        fallbacks.push(dir.to_path_buf());
+        fallbacks.push(dir.join("../.."));
+    }
+    discover_default_catalog_with_fallback(Path::new("."), &fallbacks)
 }
 
 /// Discovers the default root pack directory (`packs/base` when installed, else
 /// `packs/sandbox`), checking both the current directory and the workspace/exe parent.
 #[must_use]
 pub fn discover_default_pack() -> Option<PathBuf> {
-    let candidates = [Path::new("packs/base"), Path::new("packs/sandbox")];
-    for c in candidates {
-        if c.join("mod.json").is_file() {
-            return Some(c.to_path_buf());
+    let catalog = discover_default_catalog();
+    catalog
+        .default_root(None)
+        .and_then(|root| root.path.clone())
+}
+
+fn format_plan_failure(plan: &ResolvedPlan) -> String {
+    let mut lines = Vec::new();
+    for err in &plan.errors {
+        lines.push(err.to_string());
+    }
+    for miss in &plan.missing {
+        lines.push(miss.to_string());
+    }
+    for conflict in &plan.conflicts {
+        lines.push(conflict.to_string());
+    }
+    for cycle in &plan.violations {
+        let edges: Vec<String> = cycle.iter().map(ToString::to_string).collect();
+        lines.push(format!("load order violation: {}", edges.join(", ")));
+    }
+    if lines.is_empty() {
+        format!("pack load plan is not ready ({:?})", plan.status)
+    } else {
+        lines.join("\n")
+    }
+}
+
+/// Mounts a resolved [`ResolvedPlan`] from `catalog` via `audible-schema`,
+/// computing its save isolation [`SavePlan`] and deterministic
+/// [`StackFingerprint`].
+///
+/// Any fingerprinting I/O error is returned in
+/// [`LoadedLeague::stack_fingerprint`] rather than aborting the mount.
+///
+/// # Errors
+///
+/// Returns a human-readable diagnostic string if `plan` is not ready or if
+/// mounting, validation, or league decoding fails.
+pub fn load_catalog_plan(
+    catalog: &mut PackCatalog<AudibleExt>,
+    plan: &ResolvedPlan,
+) -> Result<LoadedLeague, String> {
+    if plan.status != PlanStatus::Ready {
+        return Err(format_plan_failure(plan));
+    }
+    let pack_name = plan
+        .root
+        .as_ref()
+        .and_then(|id| catalog.get(id))
+        .map_or_else(
+            || "Audible League".to_owned(),
+            |p| p.pack.manifest.name.clone(),
+        );
+    let pack_paths: Vec<PathBuf> = plan
+        .load_order
+        .iter()
+        .filter_map(|id| {
+            catalog.get(id).map(|found| {
+                found
+                    .path
+                    .clone()
+                    .unwrap_or_else(|| PathBuf::from(&found.label))
+            })
+        })
+        .collect();
+    let mounted = mount::load_plan(catalog, plan, &LoadOptions::default())
+        .map_err(|err| err.render(catalog.sources()))?;
+    let league = mounted_to_league_data(&mounted, pack_name)?;
+    let save_plan = saves::save_plan(&mounted.content, &PRESENTATION);
+    let stack_fingerprint = mounted
+        .content
+        .stack_fingerprint()
+        .map_err(|err| format!("failed to fingerprint mounted pack stack: {err}"));
+    Ok(LoadedLeague {
+        league,
+        content: mounted.content,
+        pack_paths,
+        save_plan,
+        stack_fingerprint,
+    })
+}
+
+/// Opens explicit CLI `pack_paths` enforcing Audible's root-first contract
+/// (no repeated pack paths, first pack must be a root pack, subsequent packs
+/// must be overlays).
+///
+/// # Errors
+///
+/// Returns a human-readable diagnostic if `pack_paths` is empty, any pack
+/// path is repeated (including canonical aliases), any pack fails to open, or
+/// the explicit ordering violates the root-first contract.
+pub fn open_explicit_pack_catalog(
+    pack_paths: &[PathBuf],
+) -> Result<PackCatalog<AudibleExt>, String> {
+    if pack_paths.is_empty() {
+        return Err("no content packs specified".to_owned());
+    }
+    let mut seen_canonical: BTreeMap<PathBuf, &Path> = BTreeMap::new();
+    for path in pack_paths {
+        let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
+        if let Some(first) = seen_canonical.insert(canonical, path.as_path()) {
+            return Err(format!(
+                "explicit pack stack lists the same pack path more than once: `{}` and `{}`",
+                first.display(),
+                path.display()
+            ));
         }
     }
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
+    let catalog = PackCatalog::<AudibleExt>::open_dirs(pack_paths)
+        .map_err(|(path, err)| format!("{}: {err}", path.display()))?;
+    let found = catalog.found();
+    if let Some(first) = found.first()
+        && !first.pack.manifest.kind.is_root()
     {
-        for rel in [
-            "packs/base",
-            "packs/sandbox",
-            "../../packs/base",
-            "../../packs/sandbox",
-        ] {
-            let p = dir.join(rel);
-            if p.join("mod.json").is_file() {
-                return Some(p);
-            }
+        return Err(format!(
+            "explicit pack stack must list a root pack first; `{}` (`{}`) has kind `{}`",
+            first.pack.manifest.id, first.label, first.pack.manifest.kind
+        ));
+    }
+    for extra in found.iter().skip(1) {
+        if extra.pack.manifest.kind.is_root() {
+            return Err(format!(
+                "explicit pack stack allows only one root pack first; `{}` (`{}`) has kind `{}`",
+                extra.pack.manifest.id, extra.label, extra.pack.manifest.kind
+            ));
         }
     }
-    None
+    Ok(catalog)
 }
 
 /// Mounts `pack_paths` in load order (root first, overlays after) via
-/// `audible-schema` and converts the validated league into [`LoadedLeague`].
+/// [`PackCatalog`] and `audible-schema` and converts the validated league into
+/// [`LoadedLeague`].
 ///
 /// # Errors
 ///
 /// Returns a human-readable diagnostic string if any pack fails to open,
-/// validate, or decode.
+/// plan resolution fails, or validation fails.
 pub fn load_pack_stack(pack_paths: &[PathBuf]) -> Result<LoadedLeague, String> {
-    if pack_paths.is_empty() {
-        return Err("no content packs specified".to_owned());
-    }
-    let mut sources = SourceMap::new();
-    let mut opened = Vec::with_capacity(pack_paths.len());
-    for path in pack_paths {
-        let pack = mount::open_dir(path, &mut sources)
-            .map_err(|err| format!("{}: {err}", path.display()))?;
-        opened.push(pack);
-    }
-    let pack_name = opened
-        .first()
-        .map_or_else(|| "Audible League".to_owned(), |p| p.manifest.name.clone());
-    let refs: Vec<_> = opened.iter().collect();
-    let mounted = mount::load(&refs, &LoadOptions::default(), &mut sources)
-        .map_err(|err| err.render(&sources))?;
-    let league = mounted_to_league_data(&mounted, pack_name)?;
-    Ok(LoadedLeague {
-        league,
-        content: mounted.content,
-        pack_paths: pack_paths.to_vec(),
-    })
+    let mut catalog = open_explicit_pack_catalog(pack_paths)?;
+    let reserved = audible_reserved_roots();
+    let plan = catalog.plan_in_order(&reserved);
+    load_catalog_plan(&mut catalog, &plan)
 }
 
 /// Converts a mounted [`Mounted`] pack into dependency-free [`LeagueData`].

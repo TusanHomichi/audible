@@ -12,7 +12,10 @@ use audible_core::{
 };
 use kit_pack::source::RelPath;
 
-use crate::league_load::{discover_default_pack, load_pack_stack};
+use crate::league_load::{
+    audible_reserved_roots, discover_default_catalog, invalid_installed_root_error,
+    load_catalog_plan, load_pack_stack,
+};
 
 /// Structured summary of a passing headless smoke check.
 #[derive(Debug, Clone)]
@@ -87,15 +90,17 @@ pub fn run_pack_smoke_with_dump(
     if let Some(dir) = dump_dir {
         fs::create_dir_all(dir).map_err(|err| format!("{}: {err}", dir.display()))?;
     }
-    let resolved = if packs.is_empty() {
-        let default = discover_default_pack()
-            .ok_or_else(|| "no packs/base or packs/sandbox found".to_owned())?;
-        vec![default]
+    let loaded = if packs.is_empty() {
+        let mut catalog = discover_default_catalog();
+        if let Some(err) = invalid_installed_root_error(&catalog) {
+            return Err(err);
+        }
+        let reserved = audible_reserved_roots();
+        let plan = catalog.plan(&reserved, None, &[]);
+        load_catalog_plan(&mut catalog, &plan)?
     } else {
-        packs.to_vec()
+        load_pack_stack(packs)?
     };
-
-    let loaded = load_pack_stack(&resolved)?;
     let pack_name = loaded.league.pack_name.clone();
     // An imported retail pack must include and cleanly render `audio/soundtrack.nsf`.
     if let Some(ref retail) = loaded.league.retail {
