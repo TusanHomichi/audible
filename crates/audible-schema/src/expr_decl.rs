@@ -138,6 +138,15 @@ pub struct DeclaredScript {
     pub steps: Vec<DeclaredScriptStep>,
 }
 
+/// All declared schema field names on a `rules/*.json` hook entry.
+pub(crate) const HOOK_ROW_FIELDS: &[&str] = &[
+    "hook", "phase", "priority", "when", "command", "key", "flag", "value", "title", "detail",
+    "ticks", "sfx", "side", "points",
+];
+
+/// All declared schema field names on a `rules/*.json` script entry.
+pub(crate) const SCRIPT_ROW_FIELDS: &[&str] = &["steps"];
+
 /// Intermediate unowned hook spec parsed from one `rules/*.json` row.
 #[derive(Debug, Clone)]
 pub(crate) struct RawHookSpec {
@@ -146,6 +155,7 @@ pub(crate) struct RawHookSpec {
     pub(crate) priority: i32,
     pub(crate) when_src: Option<String>,
     pub(crate) command: DeclaredCommand,
+    pub(crate) field_names: Vec<String>,
     pub(crate) canonical_bytes: Vec<u8>,
 }
 
@@ -153,12 +163,20 @@ pub(crate) struct RawHookSpec {
 #[derive(Debug, Clone)]
 pub(crate) struct RawScriptSpec {
     pub(crate) steps: Vec<DeclaredScriptStep>,
+    pub(crate) field_names: Vec<String>,
     pub(crate) canonical_bytes: Vec<u8>,
 }
 
-/// Returns the typed `kit-expr` predicate [`Signature`] for a hook point's `when` clause.
+/// Returns the typed `kit-expr` predicate [`Signature`] for a hook point's
+/// `when` clause in the given execution `phase`.
+///
+/// [`HookPhase::Register`] (`"register"`) runs at mount/startup before any
+/// match event exists, so it uses a zero-parameter boolean signature.
 #[must_use]
-pub fn hook_when_signature(hook: &str) -> Signature {
+pub fn hook_when_signature(hook: &str, phase: &str) -> Signature {
+    if phase == "register" {
+        return Signature::new(ValTy::Bool);
+    }
     match hook {
         "match.on_play_start" => Signature::new(ValTy::Bool)
             .param("down", ValTy::Int)
@@ -288,7 +306,7 @@ pub(crate) fn extract_hooks(node: &Node) -> (BTreeMap<String, RawHookSpec>, Vec<
             .unwrap_or(0);
         let when_src = str_field(row, "when").map(str::to_owned);
         if let Some(ref src) = when_src {
-            let sig = hook_when_signature(hook);
+            let sig = hook_when_signature(hook, phase);
             if let Err(err) = compile(src, &sig, &HostRegistry::new(), &CompileLimits::default()) {
                 findings.push(PackFinding {
                     at: vec![
@@ -337,6 +355,7 @@ pub(crate) fn extract_hooks(node: &Node) -> (BTreeMap<String, RawHookSpec>, Vec<
                 priority,
                 when_src,
                 command,
+                field_names: row.keys().cloned().collect(),
                 canonical_bytes,
             },
         );
@@ -425,6 +444,7 @@ pub(crate) fn extract_scripts(node: &Node) -> (BTreeMap<String, RawScriptSpec>, 
                 id,
                 RawScriptSpec {
                     steps,
+                    field_names: row.keys().cloned().collect(),
                     canonical_bytes,
                 },
             );

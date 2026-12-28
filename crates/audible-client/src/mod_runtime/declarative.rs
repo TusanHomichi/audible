@@ -13,6 +13,7 @@ use kit_runtime::HookPhase;
 use kit_script::ScriptVal;
 use kit_state::{ModStateFile, StateLimits, parse_mod_state_str_with_limits};
 
+use super::rules_adapter::{SharedRuleDiagnostics, record_diagnostic};
 use super::script_host::{parse_sfx_cue, parse_team_side};
 use super::{
     AudibleCommand, AudibleHookHandler, HOOK_PLAY_END, HOOK_PLAY_START, HOOK_SCORE, HOOK_SNAP,
@@ -113,22 +114,44 @@ pub(super) fn hook_event_args(event: &MatchEvent) -> Vec<Val> {
     }
 }
 
-pub(super) fn lower_declared_hook(decl: &DeclaredHook) -> Result<AudibleHookHandler, String> {
+pub(super) fn lower_declared_hook(
+    decl: &DeclaredHook,
+    diagnostics: SharedRuleDiagnostics,
+) -> Result<AudibleHookHandler, String> {
     let command = lower_declared_command(&decl.command)?;
     let when = decl.when.clone();
+    let is_register = decl.phase == "register";
+    let hook_id = decl.id.clone();
+    let hook_name = decl.hook.clone();
     Ok(AudibleHookHandler(Arc::new(move |event, ctx| {
         if let Some(ref prog) = when {
-            let args = hook_event_args(event);
-            let matched = eval(prog, &args, EvalBudget::default())
-                .ok()
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            if !matched {
-                return;
+            let args = if is_register {
+                Vec::new()
+            } else {
+                hook_event_args(event)
+            };
+            match eval(prog, &args, EvalBudget::default()) {
+                Ok(val) => {
+                    if val.as_bool() != Some(true) {
+                        return;
+                    }
+                }
+                Err(err) => {
+                    record_diagnostic(
+                        &diagnostics,
+                        format!("hook `{hook_id}` (`{hook_name}`) predicate fault: {err}"),
+                    );
+                    return;
+                }
             }
         }
-        if let Some(ref cmd) = command {
-            let _ = ctx.emit(cmd.clone());
+        if let Some(ref cmd) = command
+            && let Err(err) = ctx.emit(cmd.clone())
+        {
+            record_diagnostic(
+                &diagnostics,
+                format!("hook `{hook_id}` (`{hook_name}`) emit failed: {err}"),
+            );
         }
     })))
 }

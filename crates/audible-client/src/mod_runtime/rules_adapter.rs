@@ -38,6 +38,15 @@ pub type SharedCpuPlaycall = Arc<RwLock<Option<CpuPlaycallProvider>>>;
 /// Shared bounded diagnostic sink for runtime formula/rule faults.
 pub type SharedRuleDiagnostics = Arc<Mutex<BTreeSet<String>>>;
 
+/// Records a bounded, deduplicated runtime diagnostic into `sink`.
+pub(super) fn record_diagnostic(sink: &SharedRuleDiagnostics, msg: String) {
+    if let Ok(mut set) = sink.lock()
+        && set.len() < MAX_RUNTIME_DIAGNOSTICS
+    {
+        set.insert(msg);
+    }
+}
+
 /// [`MatchRules`] implementation backed by compiled `kit-expr` overrides and
 /// a shared `kit-runtime` subsystem provider slot, delegating any unoverridden
 /// or faulting slot cleanly to [`VanillaRules`] while recording bounded
@@ -108,11 +117,7 @@ impl PackMatchRules {
     }
 
     fn record_diag(&self, msg: String) {
-        if let Ok(mut set) = self.diagnostics.lock()
-            && set.len() < MAX_RUNTIME_DIAGNOSTICS
-        {
-            set.insert(msg);
-        }
+        record_diagnostic(&self.diagnostics, msg);
     }
 
     fn record_eval_err(&self, slot: &str, err: &EvalError) {

@@ -182,16 +182,20 @@ impl GameHostState {
     /// gameplay rules, and `kit-runtime` / `kit-script` mod runtime.
     ///
     /// Declarative pack hooks and scripts from `rules/*.json` are installed
-    /// automatically, `HookPhase::Register` runs at startup, and the shared
+    /// atomically, `HookPhase::Register` runs at startup, and the shared
     /// provider slot and runtime diagnostics sink connect [`AudibleModRuntime`]
     /// to [`GameSession`]'s live [`MatchRules`].
-    #[must_use]
+    ///
+    /// # Errors
+    ///
+    /// Returns a diagnostic if building the pack order graph or installing
+    /// declarative pack hooks/scripts fails.
     pub fn from_loaded(
         loaded: LoadedLeague,
         condition: StartupCondition,
         settings_store: Store<AudibleSettings>,
         max_frames: Option<NonZeroU64>,
-    ) -> Self {
+    ) -> Result<Self, String> {
         Self::from_loaded_with_saves_root(
             loaded,
             PathBuf::from("saves"),
@@ -203,25 +207,26 @@ impl GameHostState {
 
     /// Like [`Self::from_loaded`], binding mod-state sidecar persistence to an
     /// explicit `saves_root` directory (isolated per [`SavePlan::scope`]).
-    #[must_use]
+    ///
+    /// # Errors
+    ///
+    /// Returns a diagnostic if building the pack order graph or installing
+    /// declarative pack hooks/scripts fails.
     pub fn from_loaded_with_saves_root(
         loaded: LoadedLeague,
         saves_root: PathBuf,
         condition: StartupCondition,
         settings_store: Store<AudibleSettings>,
         max_frames: Option<NonZeroU64>,
-    ) -> Self {
+    ) -> Result<Self, String> {
         let mut mod_runtime = AudibleModRuntime::from_content(&loaded.content, loaded.pack_grants)
-            .unwrap_or_else(|err| {
-                warn!("mod runtime order graph unavailable: {err}");
-                AudibleModRuntime::empty()
-            });
+            .map_err(|err| format!("mod runtime order graph failed: {err}"))?;
         if let Err(err) = mod_runtime.load_mod_state(&saves_root, &loaded.save_plan) {
-            warn!("failed to load persisted mod state: {err}");
+            warn!("failed to load persisted mod state (persistence locked fail-closed): {err}");
         }
-        if let Err(err) = mod_runtime.install_declared_rules(&loaded.rules) {
-            warn!("failed to install declarative pack hooks/scripts: {err}");
-        }
+        mod_runtime
+            .install_declared_rules(&loaded.rules)
+            .map_err(|err| format!("failed to install declarative pack hooks/scripts: {err}"))?;
         let rules: Arc<dyn MatchRules> = Arc::new(
             PackMatchRules::new(Arc::new(loaded.rules)).with_shared_runtime(
                 mod_runtime.shared_cpu_playcall(),
@@ -235,7 +240,7 @@ impl GameHostState {
                 (None, Some(err))
             }
         };
-        Self::with_pack_metadata(
+        Ok(Self::with_pack_metadata(
             loaded.league,
             rules,
             Some(loaded.content),
@@ -247,7 +252,7 @@ impl GameHostState {
             condition,
             settings_store,
             max_frames,
-        )
+        ))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -316,12 +321,13 @@ impl GameHostState {
     ///
     /// # Errors
     ///
-    /// Returns a diagnostic if atomic persistence fails.
+    /// Returns a diagnostic if persistence is locked fail-closed after a failed
+    /// load or if atomic persistence fails.
     pub fn flush_mod_state(&mut self) -> Result<(), String> {
         let Some(ref plan) = self.save_plan else {
             return Ok(());
         };
-        if !self.mod_runtime.is_mod_state_dirty() {
+        if !self.mod_runtime.is_mod_state_dirty() && !self.mod_runtime.is_mod_state_locked() {
             return Ok(());
         }
         self.mod_runtime.save_mod_state(&self.saves_root, plan)
@@ -470,7 +476,7 @@ pub fn run_windowed(config: WindowLaunchConfig) -> Result<(), String> {
             config.condition,
             settings_store,
             config.max_frames,
-        ),
+        )?,
         None => GameHostState::new(
             LeagueData::minimal_default(),
             config.condition,
@@ -501,7 +507,8 @@ pub fn install_game_client(app: &mut App, state: GameHostState) {
                 window_lifecycle,
             )
                 .chain(),
-        );
+        )
+        .add_systems(Last, flush_on_app_exit);
     if app.is_plugin_added::<bevy::audio::AudioPlugin>() {
         app.add_plugins(audio::plugin);
     }
@@ -586,6 +593,9 @@ pub fn step_game_session(keys: Res<ButtonInput<KeyCode>>, mut host: ResMut<GameH
     let host_ref = &mut *host;
     host_ref.session.step(pad);
     host_ref.mod_runtime.on_tick(&mut host_ref.session);
+    for warning in host_ref.mod_runtime.drain_warnings() {
+        warn!("mod runtime: {warning}");
+    }
     host_ref.fixed_steps = host_ref.fixed_steps.wrapping_add(1);
     host_ref.frame_dirty = true;
 }
@@ -797,6 +807,13 @@ fn window_lifecycle(
         host.flush_settings();
         host.exit_sent = true;
         app_exit.write(AppExit::Success);
+    }
+}
+
+fn flush_on_app_exit(mut exits: MessageReader<AppExit>, mut host: ResMut<GameHostState>) {
+    if exits.read().next().is_some() {
+        host.flush_settings();
+        host.exit_sent = true;
     }
 }
 

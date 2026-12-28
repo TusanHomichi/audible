@@ -19,10 +19,11 @@
 //!   defaults bit-for-bit identically, while runtime evaluation faults return
 //!   `Err(EvalError)` so hosts can surface diagnostics cleanly.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::expr_decl::{
-    RawHookSpec, RawScriptSpec, extract_hooks, extract_scripts, hook_when_signature,
+    HOOK_ROW_FIELDS, RawHookSpec, RawScriptSpec, SCRIPT_ROW_FIELDS, extract_hooks, extract_scripts,
+    hook_when_signature,
 };
 use crate::finding::Finding as SchemaFinding;
 use crate::spec::{RULES_DIR, RULES_DOC};
@@ -35,6 +36,7 @@ use kit_pack::error::Seg;
 use kit_pack::key::Key;
 use kit_pack::loader::{Content, FileRole, Finding as PackFinding, Rule, RuleCx, SemanticClaim};
 use kit_pack::node::Node;
+use kit_pack::provenance::Op;
 use serde_json::Value;
 
 pub use crate::expr_decl::{DeclaredCommand, DeclaredHook, DeclaredScript, DeclaredScriptStep};
@@ -312,6 +314,114 @@ fn slot_owner_layer(
         .map_or(doc_base_layer, |mod_ix| (mod_ix as usize) + 1)
 }
 
+fn pack_label(content: &Content, layer: usize) -> String {
+    content
+        .packs
+        .get(layer)
+        .map_or_else(|| format!("layer {layer}"), |p| p.id.to_string())
+}
+
+/// Resolves the **sole** authoritative owner layer for an executable
+/// declaration (`hooks/<key>` or `scripts/<key>`), preventing mixed-author
+/// authority escalation where one pack supplies a payload and another pack
+/// patches a metadata field to inherit or escalate capability grants.
+///
+/// - Rejects multi-pack stacks when provenance tracking is unavailable.
+/// - Requires the entire executable entry to come from a single pack (either
+///   its initial creator or a later pack that atomically replaces the entire
+///   object via `$replace` / whole-section replacement).
+/// - Rejects any partial field patch by a different pack on an existing
+///   executable entry.
+fn executable_owner_layer(
+    content: &Content,
+    doc_name: &str,
+    section: &str,
+    key: &str,
+    known_fields: &[&str],
+    extra_fields: &[String],
+    doc_base_layer: usize,
+) -> Result<usize, SchemaFinding> {
+    let pointer = JsonPointer::from_tokens([section, key]);
+    let Some(ledger) = content.ledger() else {
+        if content.packs.len() > 1 {
+            return Err(SchemaFinding::new(
+                RULES_DIR,
+                pointer,
+                format!(
+                    "{doc_name}: cannot verify single owner for executable declaration `{section}/{key}` on a multi-pack stack without provenance ledger"
+                ),
+            ));
+        }
+        return Ok(doc_base_layer);
+    };
+
+    let doc_seg = Seg::Doc(doc_name.to_owned());
+    let sec_seg = Seg::Field(section.to_owned());
+    let key_seg = Seg::Key(Key::str(key));
+    let entry_path = [doc_seg.clone(), sec_seg.clone(), key_seg.clone()];
+
+    // Locate the latest whole-object creation/replacement at the entry or any ancestor.
+    let mut whole_seq: u64 = 0;
+    let mut whole_layer: usize = doc_base_layer;
+    for prefix_len in 1..=entry_path.len() {
+        for rec in ledger.writes_at(&entry_path[..prefix_len]) {
+            if matches!(rec.op, Op::Add | Op::Replace | Op::Set) && rec.seq >= whole_seq {
+                whole_seq = rec.seq;
+                whole_layer = (rec.mod_ix as usize) + 1;
+            }
+        }
+    }
+
+    // Reject any field-level edit after the latest whole-object write by another layer.
+    let mut all_fields: BTreeSet<&str> = known_fields.iter().copied().collect();
+    for field in extra_fields {
+        all_fields.insert(field.as_str());
+    }
+    for field in all_fields {
+        let field_path = [
+            doc_seg.clone(),
+            sec_seg.clone(),
+            key_seg.clone(),
+            Seg::Field(field.to_owned()),
+        ];
+        for rec in ledger.writes_at(&field_path) {
+            if rec.seq > whole_seq {
+                let writer_layer = (rec.mod_ix as usize) + 1;
+                if writer_layer != whole_layer {
+                    return Err(SchemaFinding::new(
+                        RULES_DIR,
+                        JsonPointer::from_tokens([section, key, field]),
+                        format!(
+                            "{doc_name}: mixed-author executable declaration `{section}/{key}`: owned by pack `{}` (layer {whole_layer}) but field `{field}` was patched by pack `{}` (layer {writer_layer}); use `$replace` with `load_after` to atomically replace an executable declaration",
+                            pack_label(content, whole_layer),
+                            pack_label(content, writer_layer),
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+
+    // Defense-in-depth: ensure no descendant write anywhere under the entry came
+    // from a different layer after the latest whole-object write.
+    if let Some(last_mod_ix) = ledger.last_writer_within(&entry_path) {
+        let last_layer = (last_mod_ix as usize) + 1;
+        if last_layer != whole_layer {
+            return Err(SchemaFinding::new(
+                RULES_DIR,
+                pointer,
+                format!(
+                    "{doc_name}: mixed-author executable declaration `{section}/{key}`: owned by pack `{}` (layer {whole_layer}) but modified by pack `{}` (layer {last_layer}); use `$replace` with `load_after` to atomically replace an executable declaration",
+                    pack_label(content, whole_layer),
+                    pack_label(content, last_layer),
+                ),
+            ));
+        }
+    }
+
+    Ok(whole_layer)
+}
+
 /// Compiled gameplay formulas, rule tables, declarative hooks, and declarative
 /// scripts resolved from mounted `rules/*.json` documents in a pack stack.
 #[derive(Debug, Clone)]
@@ -415,6 +525,7 @@ impl CompiledRules {
                 .unwrap_or_else(|| doc_name.to_owned())
         };
 
+        let mut ownership_errors: Vec<SchemaFinding> = Vec::new();
         for (doc_name, &base_layer) in &doc_base_layers {
             let Some(node) = content.get(doc_name) else {
                 continue;
@@ -444,28 +555,53 @@ impl CompiledRules {
             }
             let (raw_hooks, _) = extract_hooks(node);
             for (hook_key, spec) in raw_hooks {
-                let owner_layer =
-                    slot_owner_layer(content, doc_name, "hooks", &hook_key, base_layer);
-                claims.push(SemanticClaim::from_bytes(
-                    format!("hook:{hook_key}"),
-                    owner_layer,
-                    source_for(doc_name, owner_layer),
-                    &spec.canonical_bytes,
-                ));
-                payloads.push(ClaimPayload::Hook(hook_key, spec));
+                match executable_owner_layer(
+                    content,
+                    doc_name,
+                    "hooks",
+                    &hook_key,
+                    HOOK_ROW_FIELDS,
+                    &spec.field_names,
+                    base_layer,
+                ) {
+                    Ok(owner_layer) => {
+                        claims.push(SemanticClaim::from_bytes(
+                            format!("hook:{hook_key}"),
+                            owner_layer,
+                            source_for(doc_name, owner_layer),
+                            &spec.canonical_bytes,
+                        ));
+                        payloads.push(ClaimPayload::Hook(hook_key, spec));
+                    }
+                    Err(finding) => ownership_errors.push(finding),
+                }
             }
             let (raw_scripts, _) = extract_scripts(node);
             for (script_key, spec) in raw_scripts {
-                let owner_layer =
-                    slot_owner_layer(content, doc_name, "scripts", &script_key, base_layer);
-                claims.push(SemanticClaim::from_bytes(
-                    format!("script:{script_key}"),
-                    owner_layer,
-                    source_for(doc_name, owner_layer),
-                    &spec.canonical_bytes,
-                ));
-                payloads.push(ClaimPayload::Script(script_key, spec));
+                match executable_owner_layer(
+                    content,
+                    doc_name,
+                    "scripts",
+                    &script_key,
+                    SCRIPT_ROW_FIELDS,
+                    &spec.field_names,
+                    base_layer,
+                ) {
+                    Ok(owner_layer) => {
+                        claims.push(SemanticClaim::from_bytes(
+                            format!("script:{script_key}"),
+                            owner_layer,
+                            source_for(doc_name, owner_layer),
+                            &spec.canonical_bytes,
+                        ));
+                        payloads.push(ClaimPayload::Script(script_key, spec));
+                    }
+                    Err(finding) => ownership_errors.push(finding),
+                }
             }
+        }
+        if !ownership_errors.is_empty() {
+            return Err(ownership_errors);
         }
 
         let resolution = content.classify_semantic_resources(&claims);
@@ -504,7 +640,7 @@ impl CompiledRules {
                         Some(src) => Some(
                             compile(
                                 src,
-                                &hook_when_signature(&spec.hook),
+                                &hook_when_signature(&spec.hook, &spec.phase),
                                 &HostRegistry::new(),
                                 &CompileLimits::default(),
                             )

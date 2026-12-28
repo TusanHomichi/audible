@@ -17,8 +17,8 @@ use audible_client::mod_runtime::{
     PackMatchRules, SLOT_CPU_PLAYCALL,
 };
 use audible_core::{
-    AudioEvent, ControlMode, CpuPlayChoice, FrameBuffer, GameScreen, GameSession, MatchPhase,
-    MatchRules, MatchState, Pad, SfxCue, StartStage, StartupCondition, TeamSide,
+    AudioEvent, ControlMode, CpuPlayChoice, FrameBuffer, GameScreen, GameSession, MatchEvent,
+    MatchPhase, MatchRules, MatchState, Pad, SfxCue, StartStage, StartupCondition, TeamSide,
 };
 use audible_schema::AudibleSettings;
 use kit_pack::manifest::PackId;
@@ -294,22 +294,72 @@ fn runtime_formula_fault_and_unknown_dynamic_cpu_action_surface_diagnostics() {
 
 #[test]
 fn bonus_points_and_subsequent_scoring_saturate_u16_without_overflow() {
+    #[derive(Debug)]
+    struct AlwaysKickFgRules;
+    impl MatchRules for AlwaysKickFgRules {
+        fn field_goal_max_range(&self, _kicking_ability: u8) -> f32 {
+            100.0
+        }
+        fn cpu_offense_choice(
+            &self,
+            _down: u8,
+            _yards_to_go: i32,
+            _dist_to_goal: i32,
+            _pass_bias: u8,
+        ) -> CpuPlayChoice {
+            CpuPlayChoice::FieldGoal
+        }
+    }
+
     let loaded = load_pack_stack(&[sandbox_pack_dir()]).expect("mount sandbox");
     let away = loaded.league.teams[0].clone();
     let home = loaded.league.teams[1].clone();
-    let mut m = MatchState::new(&loaded.league, away, home, ControlMode::CpuVsCpu, 99);
+    let mut m = MatchState::with_rules(
+        &loaded.league,
+        away,
+        home,
+        ControlMode::CpuVsCpu,
+        99,
+        Arc::new(AlwaysKickFgRules),
+    );
 
     m.award_bonus_points(TeamSide::Away, u16::MAX - 2);
     m.award_bonus_points(TeamSide::Away, 10);
-    assert_eq!(m.scores().0, u16::MAX);
+    m.award_bonus_points(TeamSide::Home, u16::MAX - 2);
+    m.award_bonus_points(TeamSide::Home, 10);
+    assert_eq!(m.scores(), (u16::MAX, u16::MAX));
     assert_eq!(m.away_stats.quarter_points[0], u16::MAX);
+    assert_eq!(m.home_stats.quarter_points[0], u16::MAX);
 
-    // Step simulation to make sure any subsequent scoring saturates cleanly too.
+    // Step simulation until an actual native scoring event (field goal / TD / safety)
+    // fires while both scores are already at u16::MAX, proving zero panic or wrap!
     let mut audio = Vec::new();
-    for _ in 0..300 {
+    let mut native_score_events = 0usize;
+    for _ in 0..1_200 {
         m.step(Pad::EMPTY, &mut audio);
+        for ev in m.drain_match_events() {
+            if let MatchEvent::Score {
+                away_score,
+                home_score,
+                ..
+            } = ev
+            {
+                native_score_events += 1;
+                assert_eq!(away_score, u16::MAX);
+                assert_eq!(home_score, u16::MAX);
+            }
+        }
+        if native_score_events > 0 {
+            break;
+        }
     }
-    assert_eq!(m.scores().0, u16::MAX);
+    assert!(
+        native_score_events > 0,
+        "expected at least one native MatchEvent::Score while scores were saturated at u16::MAX"
+    );
+    assert_eq!(m.scores(), (u16::MAX, u16::MAX));
+    assert_eq!(m.away_stats.quarter_points[0], u16::MAX);
+    assert_eq!(m.home_stats.quarter_points[0], u16::MAX);
 }
 
 #[test]
@@ -520,7 +570,8 @@ fn production_host_auto_wires_declarative_hooks_scripts_providers_and_isolated_m
         StartupCondition::ValidExisting,
         store,
         None,
-    );
+    )
+    .expect("build host state");
 
     // 1. Register hook already executed automatically inside from_loaded_with_saves_root!
     let key_reg = StateKey::parse("prod-mod:registered").unwrap();
@@ -603,7 +654,8 @@ fn production_host_auto_wires_declarative_hooks_scripts_providers_and_isolated_m
         StartupCondition::ValidExisting,
         store2,
         None,
-    );
+    )
+    .expect("rebuild host state");
     assert!(host2.mod_runtime().mod_state().flag(&key_reg));
     assert_eq!(host2.mod_runtime().mod_state().var(&key_play), 7);
 }

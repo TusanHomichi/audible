@@ -342,6 +342,7 @@ pub struct AudibleModRuntime {
     tracker: DispatchTracker,
     mod_state: ModStateFile,
     mod_state_dirty: bool,
+    mod_state_locked: bool,
     warnings: Vec<String>,
 }
 
@@ -361,6 +362,7 @@ impl AudibleModRuntime {
             tracker: DispatchTracker::new(),
             mod_state: ModStateFile::empty(),
             mod_state_dirty: false,
+            mod_state_locked: false,
             warnings: Vec::new(),
         }
     }
@@ -388,6 +390,7 @@ impl AudibleModRuntime {
             tracker: DispatchTracker::new(),
             mod_state: ModStateFile::empty(),
             mod_state_dirty: false,
+            mod_state_locked: false,
             warnings: Vec::new(),
         })
     }
@@ -396,6 +399,18 @@ impl AudibleModRuntime {
     #[must_use]
     pub fn order_graph(&self) -> Option<&PackOrderGraph> {
         self.order.as_ref()
+    }
+
+    /// Returns the number of currently active `kit-script` coroutines.
+    #[must_use]
+    pub fn active_script_count(&self) -> usize {
+        self.scheduler.active_count()
+    }
+
+    /// Returns the number of registered hook points.
+    #[must_use]
+    pub fn hook_point_count(&self) -> usize {
+        self.hooks.hook_ids().count()
     }
 
     /// Returns the shared CPU play-calling provider slot connected to
@@ -418,21 +433,29 @@ impl AudibleModRuntime {
         self.grants.get(pack).cloned().unwrap_or_default()
     }
 
-    /// Installs declarative `hooks` and `scripts` compiled from `rules/*.json`
-    /// into this runtime and runs [`Self::dispatch_register`].
+    /// Atomically validates and installs declarative `hooks` and `scripts`
+    /// compiled from `rules/*.json` into this runtime and runs
+    /// [`Self::dispatch_register`].
+    ///
+    /// All hooks, commands, SFX cues, script programs, owner checks, and
+    /// scheduler limits are validated into staging structures before mutating
+    /// `self`, so any error leaves hooks, scripts, and mod state untouched.
     ///
     /// # Errors
     ///
     /// Returns a diagnostic if any declared hook conflicts under
-    /// [`PackOrderGraph`] or any declared script fails validation/spawning.
+    /// [`PackOrderGraph`] or any declared hook/script fails validation or
+    /// scheduler limits.
     pub fn install_declared_rules(&mut self, rules: &CompiledRules) -> Result<(), String> {
-        if !rules.hooks().is_empty() {
+        let staged_hooks = if rules.hooks().is_empty() {
+            None
+        } else {
             let mut builder = HookRegistry::builder();
             for decl in rules.hooks() {
                 let hook_id = HookId::new(decl.hook.clone())
                     .map_err(|err| format!("hook `{}`: {err}", decl.id))?;
                 let phase = parse_hook_phase(&decl.phase)?;
-                let handler = lower_declared_hook(decl)?;
+                let handler = lower_declared_hook(decl, self.shared_rule_diagnostics())?;
                 builder.register(
                     hook_id,
                     HookMeta {
@@ -451,13 +474,59 @@ impl AudibleModRuntime {
                     .collect::<Vec<_>>()
                     .join("\n")
             })?;
-            self.set_hooks(registry);
+            Some(registry)
+        };
+
+        let limits = SchedulerLimits::default();
+        let mut staged_scheduler = ScriptScheduler::new(limits);
+        let mut lowered_scripts = Vec::with_capacity(rules.scripts().len());
+        if self.scheduler.active_count() + rules.scripts().len() > limits.max_coroutines {
+            return Err(format!(
+                "declared scripts ({}) would exceed scheduler limit ({}) with {} active coroutines",
+                rules.scripts().len(),
+                limits.max_coroutines,
+                self.scheduler.active_count(),
+            ));
+        }
+        for script in rules.scripts() {
+            let expected = self
+                .order
+                .as_ref()
+                .and_then(|o| o.pack_id(script.layer))
+                .cloned();
+            if expected.as_ref() != Some(&script.pack) {
+                return Err(format!(
+                    "script `{}`: {}",
+                    script.id,
+                    SpawnScriptError::InvalidOwner {
+                        layer: script.layer,
+                        owner: script.pack.clone(),
+                        expected,
+                    }
+                ));
+            }
+            let prog = lower_declared_script(script)
+                .map_err(|err| format!("script `{}`: {err}", script.id))?;
+            staged_scheduler
+                .spawn(script.layer, script.pack.clone(), Arc::clone(&prog))
+                .map_err(|err| format!("script `{}`: {err}", script.id))?;
+            lowered_scripts.push((script.layer, script.pack.clone(), prog));
         }
 
-        for script in rules.scripts() {
-            let prog = lower_declared_script(script)?;
-            self.spawn_script(script.layer, script.pack.clone(), prog)
-                .map_err(|err| format!("script `{}`: {err}", script.id))?;
+        // All validation passed; commit atomically.
+        if let Some(registry) = staged_hooks {
+            self.set_hooks(registry);
+        }
+        if !lowered_scripts.is_empty() {
+            if self.scheduler.active_count() == 0 {
+                self.scheduler = staged_scheduler;
+            } else {
+                for (layer, pack, prog) in lowered_scripts {
+                    self.scheduler
+                        .spawn(layer, pack, prog)
+                        .map_err(|err| format!("atomic script commit failed: {err}"))?;
+                }
+            }
         }
 
         self.dispatch_register();
@@ -648,6 +717,14 @@ impl AudibleModRuntime {
         self.mod_state_dirty
     }
 
+    /// Returns whether mod-state persistence is locked fail-closed because a
+    /// previous [`Self::load_mod_state`] failed (preventing overwrites of an
+    /// unreadable or newer-schema save file on disk).
+    #[must_use]
+    pub const fn is_mod_state_locked(&self) -> bool {
+        self.mod_state_locked
+    }
+
     /// Returns the isolated on-disk path for [`MOD_STATE_FILE`] under
     /// `saves_root` and `save_plan`.
     #[must_use]
@@ -659,6 +736,10 @@ impl AudibleModRuntime {
     /// `saves_root`, returning `Ok(true)` if an existing file was loaded or
     /// `Ok(false)` if none existed yet.
     ///
+    /// On error (corrupt JSON, unsupported newer schema, symlink, or I/O error),
+    /// locks persistence fail-closed ([`Self::is_mod_state_locked`]) so later
+    /// flushes never overwrite the existing file on disk.
+    ///
     /// # Errors
     ///
     /// Returns a diagnostic string if the file is a symlink/non-regular file,
@@ -669,16 +750,27 @@ impl AudibleModRuntime {
         save_plan: &SavePlan,
     ) -> Result<bool, String> {
         let path = Self::mod_state_path(saves_root, save_plan);
-        match read_mod_state_file(&path)? {
-            Some(parsed) => {
+        match read_mod_state_file(&path) {
+            Ok(Some(parsed)) => {
                 self.mod_state = parsed;
                 self.mod_state_dirty = false;
+                self.mod_state_locked = false;
                 Ok(true)
             }
-            None => {
+            Ok(None) => {
                 self.mod_state = ModStateFile::empty();
                 self.mod_state_dirty = false;
+                self.mod_state_locked = false;
                 Ok(false)
+            }
+            Err(err) => {
+                self.mod_state = ModStateFile::empty();
+                self.mod_state_dirty = false;
+                self.mod_state_locked = true;
+                self.warnings.push(format!(
+                    "mod state persistence locked after failed load: {err}"
+                ));
+                Err(err)
             }
         }
     }
@@ -686,16 +778,25 @@ impl AudibleModRuntime {
     /// Atomically persists [`ModStateFile`] to the isolated `save_plan`
     /// directory under `saves_root` via `kit_io::replace_atomic`.
     ///
+    /// Refuses to overwrite the file on disk when [`Self::is_mod_state_locked`]
+    /// is set after a failed load.
+    ///
     /// # Errors
     ///
-    /// Returns a diagnostic string if validation, directory creation, or atomic
-    /// replacement fails.
+    /// Returns a diagnostic string if persistence is locked, or if validation,
+    /// directory creation, or atomic replacement fails.
     pub fn save_mod_state(
         &mut self,
         saves_root: &Path,
         save_plan: &SavePlan,
     ) -> Result<(), String> {
         let path = Self::mod_state_path(saves_root, save_plan);
+        if self.mod_state_locked {
+            return Err(format!(
+                "{}: mod state persistence is locked after a failed load; refusing to overwrite existing file",
+                path.display()
+            ));
+        }
         write_mod_state_file(&path, &self.mod_state)?;
         self.mod_state_dirty = false;
         Ok(())

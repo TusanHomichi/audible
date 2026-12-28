@@ -725,7 +725,8 @@ fn kit_script_coroutines_run_across_ticks_with_authoritative_isolation() {
         StartupCondition::ValidExisting,
         settings_store,
         None,
-    );
+    )
+    .expect("build host state");
 
     // Coroutine A (mod-a): evaluates a kit-expr, writes mod-a:script_armed,
     // waits for `match.on_snap`, reads away score, awards +3 bonus points, and plays Cheer SFX.
