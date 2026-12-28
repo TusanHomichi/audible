@@ -15,6 +15,7 @@ use audible_core::StartupCondition;
 use audible_verify::CursorObservation;
 use clap::{Parser, Subcommand, ValueEnum};
 use kit_pack::manifest::PackKind;
+use kit_ui::cli::{ModInspectReport, ModValidateReport};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum CliDiagnosticMode {
@@ -235,30 +236,75 @@ fn run(cli: Cli) -> Result<(), String> {
         Some(Command::Mods { action }) => match action {
             ModsCommand::Inspect { json, packs } => {
                 let effective = if packs.is_empty() { cli.packs } else { packs };
-                let report = inspect_mods(&effective, &settings_path)?;
-                if json {
-                    let out =
-                        serde_json::to_string_pretty(&report).map_err(|err| err.to_string())?;
-                    println!("{out}");
-                } else {
-                    print!("{}", report.format_human());
+                match inspect_mods(&effective, &settings_path) {
+                    Ok(report) => {
+                        if json {
+                            let out = serde_json::to_string_pretty(&report)
+                                .map_err(|err| err.to_string())?;
+                            println!("{out}");
+                        } else {
+                            print!("{}", report.format_human());
+                        }
+                        if report.ready && report.mount_errors.is_empty() {
+                            Ok(())
+                        } else {
+                            Err("mod stack is blocked or failed to mount".to_owned())
+                        }
+                    }
+                    Err(err) => {
+                        if json {
+                            let report = ModInspectReport {
+                                ready: false,
+                                plan_summary: err.clone(),
+                                load_order: Vec::new(),
+                                save_scope: None,
+                                stack_fingerprint: None,
+                                stack_fingerprint_error: None,
+                                incomplete_scan: false,
+                                packs: Vec::new(),
+                                invalid: Vec::new(),
+                                ignored: Vec::new(),
+                                mount_errors: vec![err.clone()],
+                            };
+                            if let Ok(out) = serde_json::to_string_pretty(&report) {
+                                println!("{out}");
+                            }
+                        }
+                        Err(err)
+                    }
                 }
-                Ok(())
             }
             ModsCommand::Validate { json, packs } => {
                 let effective = if packs.is_empty() { cli.packs } else { packs };
-                let report = validate_mods(&effective, &settings_path)?;
-                if json {
-                    let out =
-                        serde_json::to_string_pretty(&report).map_err(|err| err.to_string())?;
-                    println!("{out}");
-                } else {
-                    print!("{}", report.format_human());
-                }
-                if report.ok {
-                    Ok(())
-                } else {
-                    Err("mod validation failed".to_owned())
+                match validate_mods(&effective, &settings_path) {
+                    Ok(report) => {
+                        if json {
+                            let out = serde_json::to_string_pretty(&report)
+                                .map_err(|err| err.to_string())?;
+                            println!("{out}");
+                        } else {
+                            print!("{}", report.format_human());
+                        }
+                        if report.ok {
+                            Ok(())
+                        } else {
+                            Err("mod validation failed".to_owned())
+                        }
+                    }
+                    Err(err) => {
+                        if json {
+                            let report = ModValidateReport {
+                                ok: false,
+                                plan_summary: err.clone(),
+                                load_order: Vec::new(),
+                                errors: vec![err.clone()],
+                            };
+                            if let Ok(out) = serde_json::to_string_pretty(&report) {
+                                println!("{out}");
+                            }
+                        }
+                        Err(err)
+                    }
                 }
             }
             ModsCommand::Scaffold {

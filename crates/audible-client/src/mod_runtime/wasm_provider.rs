@@ -19,8 +19,11 @@ use kit_state::{ModStateFile, StateKey};
 use kit_wasm::{
     HostCaller, HostLinker, WasmEngine, WasmHostTrap, WasmInstance, WasmLimits, WasmPolicy,
 };
+use wasmparser::{CompositeInnerType, ExternalKind, Parser, Payload, TypeRef, ValType};
 
-use super::rules_adapter::{CpuPlaycallProvider, SharedRuleDiagnostics, record_diagnostic};
+use super::rules_adapter::{
+    CpuPlaycallOutcome, CpuPlaycallProvider, SharedRuleDiagnostics, record_diagnostic,
+};
 use super::{CAP_WASM_AI, SLOT_CPU_PLAYCALL};
 
 /// Shared read-only snapshot of [`ModStateFile`] readable from sandboxed WASM
@@ -45,15 +48,96 @@ struct WasmCpuHostState {
     mod_state_snapshot: SharedModStateSnapshot,
 }
 
-fn decode_play_choice(code: i32) -> Option<CpuPlayChoice> {
+fn decode_play_outcome(code: i32) -> Option<CpuPlaycallOutcome> {
     match code {
-        0 => Some(CpuPlayChoice::Default),
-        1 => Some(CpuPlayChoice::Run),
-        2 => Some(CpuPlayChoice::Pass),
-        3 => Some(CpuPlayChoice::Punt),
-        4 => Some(CpuPlayChoice::FieldGoal),
+        0 => Some(CpuPlaycallOutcome::Delegate),
+        1 => Some(CpuPlaycallOutcome::Choose(CpuPlayChoice::Run)),
+        2 => Some(CpuPlaycallOutcome::Choose(CpuPlayChoice::Pass)),
+        3 => Some(CpuPlaycallOutcome::Choose(CpuPlayChoice::Punt)),
+        4 => Some(CpuPlaycallOutcome::Choose(CpuPlayChoice::FieldGoal)),
         _ => None,
     }
+}
+
+/// Validates at staging time that `bytes` exports `export_name` as a function
+/// with exact ABI `(i32, i32, i32, i32) -> i32`, rejecting non-function exports
+/// (such as memories/tables/globals) or signature mismatches before committing.
+fn validate_cpu_playcall_export_abi(bytes: &[u8], export_name: &str) -> Result<(), String> {
+    let mut func_types: Vec<Option<(Vec<ValType>, Vec<ValType>)>> = Vec::new();
+    let mut func_sig_indices: Vec<u32> = Vec::new();
+    let mut found_export: Option<(ExternalKind, u32)> = None;
+
+    for payload in Parser::new(0).parse_all(bytes) {
+        let payload = payload.map_err(|err| format!("invalid WASM binary: {err}"))?;
+        match payload {
+            Payload::TypeSection(reader) => {
+                for rec_group in reader {
+                    let rec_group =
+                        rec_group.map_err(|err| format!("invalid WASM type section: {err}"))?;
+                    for sub_ty in rec_group.into_types() {
+                        match sub_ty.composite_type.inner {
+                            CompositeInnerType::Func(ft) => {
+                                func_types
+                                    .push(Some((ft.params().to_vec(), ft.results().to_vec())));
+                            }
+                            _ => func_types.push(None),
+                        }
+                    }
+                }
+            }
+            Payload::ImportSection(reader) => {
+                for imp in reader {
+                    let imp = imp.map_err(|err| format!("invalid WASM import section: {err}"))?;
+                    if let TypeRef::Func(type_idx) = imp.ty {
+                        func_sig_indices.push(type_idx);
+                    }
+                }
+            }
+            Payload::FunctionSection(reader) => {
+                for type_idx in reader {
+                    let type_idx =
+                        type_idx.map_err(|err| format!("invalid WASM function section: {err}"))?;
+                    func_sig_indices.push(type_idx);
+                }
+            }
+            Payload::ExportSection(reader) => {
+                for exp in reader {
+                    let exp = exp.map_err(|err| format!("invalid WASM export section: {err}"))?;
+                    if exp.name == export_name {
+                        found_export = Some((exp.kind, exp.index));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let Some((kind, index)) = found_export else {
+        return Err(format!("missing required export `{export_name}`"));
+    };
+    if kind != ExternalKind::Func {
+        return Err(format!(
+            "export `{export_name}` must be a function, found {kind:?}"
+        ));
+    }
+    let Some(&type_idx) = func_sig_indices.get(index as usize) else {
+        return Err(format!(
+            "export `{export_name}` references out-of-range function index {index}"
+        ));
+    };
+    let Some(Some((params, results))) = func_types.get(type_idx as usize) else {
+        return Err(format!(
+            "export `{export_name}` does not resolve to a function signature"
+        ));
+    };
+    let expected_params = [ValType::I32, ValType::I32, ValType::I32, ValType::I32];
+    let expected_results = [ValType::I32];
+    if params.as_slice() != expected_params || results.as_slice() != expected_results {
+        return Err(format!(
+            "export `{export_name}` has incompatible signature ({params:?}) -> ({results:?}); expected (i32, i32, i32, i32) -> (i32)"
+        ));
+    }
+    Ok(())
 }
 
 /// Compiles, validates, and instantiates one declarative WASM CPU play-calling
@@ -95,12 +179,12 @@ pub(super) fn build_wasm_cpu_playcall_provider(
             )
         })?;
 
-    if !compiled.exports().iter().any(|e| e.name == decl.export) {
-        return Err(format!(
-            "wasm provider `{}` (pack `{}`, module `{}`) missing required export `{}`",
-            decl.slot, decl.pack, decl.module_path, decl.export
-        ));
-    }
+    validate_cpu_playcall_export_abi(&decl.wasm_bytes, &decl.export).map_err(|err| {
+        format!(
+            "wasm provider `{}` (pack `{}`, module `{}`): {err}",
+            decl.slot, decl.pack, decl.module_path
+        )
+    })?;
 
     let mut linker: HostLinker<WasmCpuHostState> = HostLinker::new(&engine);
     linker
@@ -145,6 +229,15 @@ pub(super) fn build_wasm_cpu_playcall_provider(
                 let raw_key = caller.read_utf8("memory", ptr_u, len_u)?;
                 let parsed = StateKey::parse(&raw_key)
                     .map_err(|err| WasmHostTrap::Message(format!("invalid state key: {err}")))?;
+                // Strict pack namespace isolation: WASM modules may only read
+                // state keys belonging to their own owning pack.
+                if parsed.pack_id() != caller.owner().as_str() {
+                    return Err(WasmHostTrap::Message(format!(
+                        "pack `{}` cannot read foreign state key `{raw_key}` owned by `{}`",
+                        caller.owner(),
+                        parsed.pack_id()
+                    )));
+                }
                 let val = caller
                     .user()
                     .mod_state_snapshot
@@ -198,10 +291,10 @@ pub(super) fn build_wasm_cpu_playcall_provider(
     Ok(CpuPlaycallProvider(Arc::new(
         move |down, yards_to_go, dist_to_goal, pass_bias| {
             let Ok(mut inst) = shared_inst.lock() else {
-                return CpuPlayChoice::Default;
+                return CpuPlaycallOutcome::ForceVanilla;
             };
             if inst.is_poisoned() {
-                return CpuPlayChoice::Default;
+                return CpuPlaycallOutcome::ForceVanilla;
             }
             inst.user_mut().situation = CpuSituation {
                 down: i32::from(down),
@@ -219,7 +312,7 @@ pub(super) fn build_wasm_cpu_playcall_provider(
                 ),
                 max_fuel,
             ) {
-                Ok(outcome) => match decode_play_choice(outcome.value) {
+                Ok(outcome) => match decode_play_outcome(outcome.value) {
                     Some(choice) => choice,
                     None => {
                         record_diagnostic(
@@ -229,7 +322,7 @@ pub(super) fn build_wasm_cpu_playcall_provider(
                                 outcome.value
                             ),
                         );
-                        CpuPlayChoice::Default
+                        CpuPlaycallOutcome::ForceVanilla
                     }
                 },
                 Err(err) => {
@@ -239,7 +332,7 @@ pub(super) fn build_wasm_cpu_playcall_provider(
                             "wasm provider `{slot}` (pack `{pack}`) failed and poisoned (falling back to vanilla): {err}"
                         ),
                     );
-                    CpuPlayChoice::Default
+                    CpuPlaycallOutcome::ForceVanilla
                 }
             }
         },

@@ -280,7 +280,15 @@ impl CompiledPresentation {
             let findings = resolution
                 .errors
                 .into_iter()
-                .map(|err| SchemaFinding::new(THEME_DIR, JsonPointer::root(), err.to_string()))
+                .map(|err| {
+                    let msg = err.to_string();
+                    let dir = if msg.contains("audio_cue:") {
+                        AUDIO_CUES_DIR
+                    } else {
+                        THEME_DIR
+                    };
+                    SchemaFinding::new(dir, JsonPointer::root(), msg)
+                })
                 .collect();
             return Err(findings);
         }

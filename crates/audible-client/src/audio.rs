@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use audible_audio::{
     AUDIO_SAMPLE_RATE, AudioRouter, LiveRp2a03Handle, LiveSendError, OutputFilter, ResolvedMusic,
-    ResolvedSfx, StereoStream, live_rp2a03_stream, nsf_stream, output_filter_from_setting,
-    silent_nes_stream,
+    ResolvedSfx, StereoStream, decode_audio_bytes, live_rp2a03_stream, nsf_stream,
+    output_filter_from_setting, silent_nes_stream,
 };
-use audible_core::AudioEvent;
+use audible_core::{AudioEvent, MusicTrack, SfxCue};
 use audible_schema::AudioSettings;
 use bevy::audio::{
     AddAudioSource, AudioPlayer, AudioSink, AudioSinkPlayback, Decodable, PlaybackSettings, Volume,
@@ -19,8 +19,11 @@ use bevy::audio::{
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use kit_bevy_shell::audio::{KitAudioAssetsPlugin, PcmAudioAsset, SingleUseStreamAsset};
+use kit_pack::loader::Content;
+use kit_ui::AudioCueTable;
 
 use crate::game_host::GameHostState;
+use crate::presentation::resolve_audio_cue;
 
 /// Streamable Bevy audio asset for authentic `.nsf` / `.nsfe` soundtracks via `rp2a03::NsfPlayer`.
 #[derive(Asset, TypePath, Clone, Debug)]
@@ -208,6 +211,94 @@ fn spawn_live_rp2a03_chip(
     ));
 }
 
+/// Resolves music playback by consulting the pack's logical [`AudioCueTable`]
+/// (`"music.<stem>"`) first, then falling back to [`AudioRouter::resolve_music_with_warnings`].
+///
+/// Returns `(resolved_music, cue_volume_scale, warnings)`.
+#[must_use]
+pub fn resolve_music_with_cues(
+    content: Option<&Content>,
+    audio_cues: &AudioCueTable,
+    track: MusicTrack,
+    soundtrack_song: Option<u8>,
+    settings: &AudioSettings,
+) -> (ResolvedMusic, f32, Vec<String>) {
+    let mut warnings = Vec::new();
+    let cue_id = format!("music.{}", track.asset_stem());
+    if let Some(c) = content
+        && let Some(resolved) = resolve_audio_cue(audio_cues, &cue_id, c)
+        && let Some(asset) = c.asset(&resolved.asset_path)
+    {
+        match asset.read() {
+            Ok(bytes) => match decode_audio_bytes(&bytes) {
+                Ok(pcm) => {
+                    let scale = f32::from(resolved.volume_pct) / 100.0;
+                    return (
+                        ResolvedMusic::External { pcm: Arc::new(pcm) },
+                        scale,
+                        warnings,
+                    );
+                }
+                Err(err) => warnings.push(format!(
+                    "audio cue `{cue_id}` (`{}` in pack `{}`) failed to decode: {err}",
+                    resolved.asset_path, resolved.pack
+                )),
+            },
+            Err(err) => warnings.push(format!(
+                "audio cue `{cue_id}` (`{}` in pack `{}`) failed to read: {err}",
+                resolved.asset_path, resolved.pack
+            )),
+        }
+    }
+    let (music, router_warnings) =
+        AudioRouter::resolve_music_with_warnings(content, track, soundtrack_song, settings);
+    warnings.extend(router_warnings);
+    (music, 1.0, warnings)
+}
+
+/// Resolves SFX playback by consulting the pack's logical [`AudioCueTable`]
+/// (`"sfx.<stem>"`) first, then falling back to [`AudioRouter::resolve_sfx_with_warnings`].
+///
+/// Returns `(resolved_sfx, cue_volume_scale, warnings)`.
+#[must_use]
+pub fn resolve_sfx_with_cues(
+    content: Option<&Content>,
+    audio_cues: &AudioCueTable,
+    cue: SfxCue,
+    settings: &AudioSettings,
+) -> (ResolvedSfx, f32, Vec<String>) {
+    let mut warnings = Vec::new();
+    let cue_id = format!("sfx.{}", cue.asset_stem());
+    if let Some(c) = content
+        && let Some(resolved) = resolve_audio_cue(audio_cues, &cue_id, c)
+        && let Some(asset) = c.asset(&resolved.asset_path)
+    {
+        match asset.read() {
+            Ok(bytes) => match decode_audio_bytes(&bytes) {
+                Ok(pcm) => {
+                    let scale = f32::from(resolved.volume_pct) / 100.0;
+                    return (
+                        ResolvedSfx::External { pcm: Arc::new(pcm) },
+                        scale,
+                        warnings,
+                    );
+                }
+                Err(err) => warnings.push(format!(
+                    "audio cue `{cue_id}` (`{}` in pack `{}`) failed to decode: {err}",
+                    resolved.asset_path, resolved.pack
+                )),
+            },
+            Err(err) => warnings.push(format!(
+                "audio cue `{cue_id}` (`{}` in pack `{}`) failed to read: {err}",
+                resolved.asset_path, resolved.pack
+            )),
+        }
+    }
+    let (sfx, router_warnings) = AudioRouter::resolve_sfx_with_warnings(content, cue, settings);
+    warnings.extend(router_warnings);
+    (sfx, 1.0, warnings)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn sync_audio_bridge(
     mut commands: Commands,
@@ -260,8 +351,9 @@ fn sync_audio_bridge(
                     .retail
                     .as_ref()
                     .map(|r| r.nsf_track_for(track));
-                let (resolved_music, warnings) = AudioRouter::resolve_music_with_warnings(
+                let (resolved_music, cue_scale, warnings) = resolve_music_with_cues(
                     host.content(),
+                    host.audio_cues(),
                     track,
                     soundtrack_song,
                     &audio_settings,
@@ -294,7 +386,8 @@ fn sync_audio_bridge(
                             .spawn((
                                 ExternalMusicEntity,
                                 AudioPlayer(handle),
-                                PlaybackSettings::ONCE.with_volume(Volume::Linear(gains.music)),
+                                PlaybackSettings::ONCE
+                                    .with_volume(Volume::Linear(gains.music * cue_scale)),
                             ))
                             .id();
                         bridge.external_music_entity = Some(ent);
@@ -308,8 +401,8 @@ fn sync_audio_bridge(
                 bridge.stop_music();
             }
             AudioEvent::PlaySfx(cue) => {
-                let (resolved_sfx, warnings) =
-                    AudioRouter::resolve_sfx_with_warnings(host.content(), cue, &audio_settings);
+                let (resolved_sfx, cue_scale, warnings) =
+                    resolve_sfx_with_cues(host.content(), host.audio_cues(), cue, &audio_settings);
                 bridge.warn_once(warnings);
                 match resolved_sfx {
                     ResolvedSfx::BuiltinRp2a03(c) => {
@@ -320,7 +413,8 @@ fn sync_audio_bridge(
                         commands.spawn((
                             ExternalSfxEntity,
                             AudioPlayer(handle),
-                            PlaybackSettings::DESPAWN.with_volume(Volume::Linear(gains.sfx)),
+                            PlaybackSettings::DESPAWN
+                                .with_volume(Volume::Linear(gains.sfx * cue_scale)),
                         ));
                     }
                 }

@@ -2,13 +2,18 @@
 //! `rules/*.json` and validated at mount time.
 
 use std::collections::BTreeMap;
+use std::io::Read;
+use std::path::Path;
 use std::sync::Arc;
 
+use crate::finding::Finding as SchemaFinding;
+use crate::spec::RULES_DIR;
+use kit_diag::JsonPointer;
 use kit_expr::{CompileLimits, HostRegistry, Program, Signature, ValTy, compile};
 use kit_pack::error::Seg;
 use kit_pack::key::Key;
-use kit_pack::loader::Finding as PackFinding;
-use kit_pack::manifest::PackId;
+use kit_pack::loader::{AssetFile, Content, Finding as PackFinding};
+use kit_pack::manifest::{PackId, PackKind};
 use kit_pack::node::Node;
 use kit_pack::source::RelPath;
 use serde_json::Value;
@@ -495,6 +500,148 @@ pub(crate) fn extract_scripts(node: &Node) -> (BTreeMap<String, RawScriptSpec>, 
     (out, findings)
 }
 
+/// Builds an unambiguous, length/escape-delimited canonical byte encoding for a
+/// WASM provider semantic claim so distinct `(module, export)` pairs can never
+/// collide regardless of delimiter characters.
+pub(crate) fn canonical_wasm_claim_bytes(
+    slot: &str,
+    module_path: &str,
+    export: &str,
+    max_fuel: u64,
+) -> Vec<u8> {
+    serde_json::to_vec(&(slot, module_path, export, max_fuel))
+        .expect("serializing WASM claim tuple is infallible")
+}
+
+/// Reads an asset bounded by `max_bytes`, checking on-disk metadata and reading
+/// at most `max_bytes + 1` bytes via `kit_io::open_regular_nonblocking` when
+/// backed by a pack directory on disk so oversized files are rejected before
+/// allocating an unbounded buffer.
+pub(crate) fn read_bounded_asset(
+    asset: &AssetFile<'_>,
+    pack_root: Option<&Path>,
+    max_bytes: usize,
+) -> Result<Vec<u8>, String> {
+    if let Some(root) = pack_root
+        && root.is_dir()
+    {
+        let full = root.join(asset.file.as_str());
+        let file = kit_io::open_regular_nonblocking(&full)
+            .map_err(|err| format!("{}: {err}", full.display()))?;
+        if let Ok(meta) = file.metadata()
+            && meta.len() > max_bytes as u64
+        {
+            return Err(format!(
+                "{} ({} bytes) exceeds maximum of {max_bytes} bytes",
+                asset.file,
+                meta.len()
+            ));
+        }
+        let cap = (max_bytes as u64).saturating_add(1);
+        let mut buf = Vec::new();
+        file.take(cap)
+            .read_to_end(&mut buf)
+            .map_err(|err| format!("{}: {err}", full.display()))?;
+        if buf.len() > max_bytes {
+            return Err(format!(
+                "{} exceeds maximum of {max_bytes} bytes",
+                asset.file
+            ));
+        }
+        return Ok(buf);
+    }
+
+    let bytes = asset.read().map_err(|err| err.to_string())?;
+    if bytes.len() > max_bytes {
+        return Err(format!(
+            "{} ({} bytes) exceeds maximum of {max_bytes} bytes",
+            asset.file,
+            bytes.len()
+        ));
+    }
+    Ok(bytes)
+}
+
+/// Validates and loads the `.wasm` module referenced by a winning
+/// `wasm_providers/<slot>` declaration, enforcing non-Base root policy,
+/// strict owner-asset binding, bounded reads, and binary WASM magic header.
+pub(crate) fn load_declared_wasm_provider(
+    content: &Content,
+    pack_roots: &[Option<std::path::PathBuf>],
+    layer: usize,
+    pack: &PackId,
+    slot: &str,
+    spec: &RawWasmProviderSpec,
+) -> Result<DeclaredWasmProvider, Vec<SchemaFinding>> {
+    if content
+        .packs
+        .get(layer)
+        .is_some_and(|p| p.kind == PackKind::Base)
+    {
+        return Err(vec![SchemaFinding::new(
+            RULES_DIR,
+            JsonPointer::from_tokens(["wasm_providers", slot]),
+            format!(
+                "WASM provider `{slot}` cannot be declared in `base` root pack `{pack}` (executable WASM requires an overlay, sandbox, or total_conversion pack for save isolation)"
+            ),
+        )]);
+    }
+    let rel = RelPath::parse(&spec.module_path).map_err(|_| {
+        vec![SchemaFinding::new(
+            RULES_DIR,
+            JsonPointer::from_tokens(["wasm_providers", slot, "module"]),
+            format!("invalid WASM module path `{}`", spec.module_path),
+        )]
+    })?;
+    let asset = content.asset(&rel).ok_or_else(|| {
+        vec![SchemaFinding::new(
+            RULES_DIR,
+            JsonPointer::from_tokens(["wasm_providers", slot, "module"]),
+            format!(
+                "WASM provider `{slot}` references missing asset `{}`",
+                spec.module_path
+            ),
+        )]
+    })?;
+    if asset.layer != layer || *asset.pack != *pack {
+        return Err(vec![SchemaFinding::new(
+            RULES_DIR,
+            JsonPointer::from_tokens(["wasm_providers", slot, "module"]),
+            format!(
+                "WASM provider `{slot}` declared by pack `{pack}` (layer {layer}) cannot execute `.wasm` asset `{}` supplied by pack `{}` (layer {})",
+                spec.module_path, asset.pack, asset.layer,
+            ),
+        )]);
+    }
+    let pack_root = pack_roots.get(asset.layer).and_then(Option::as_deref);
+    let bytes = read_bounded_asset(&asset, pack_root, MAX_WASM_MODULE_BYTES).map_err(|err| {
+        vec![SchemaFinding::new(
+            RULES_DIR,
+            JsonPointer::from_tokens(["wasm_providers", slot, "module"]),
+            format!("failed to read WASM module `{}`: {err}", spec.module_path),
+        )]
+    })?;
+    if bytes.len() < 4 || &bytes[..4] != b"\0asm" {
+        return Err(vec![SchemaFinding::new(
+            RULES_DIR,
+            JsonPointer::from_tokens(["wasm_providers", slot, "module"]),
+            format!(
+                "WASM module `{}` does not begin with binary WebAssembly magic header",
+                spec.module_path
+            ),
+        )]);
+    }
+    Ok(DeclaredWasmProvider {
+        layer,
+        pack: pack.clone(),
+        slot: slot.to_owned(),
+        module_path: spec.module_path.clone(),
+        export: spec.export.clone(),
+        max_fuel: spec.max_fuel,
+        wasm_bytes: Arc::from(bytes),
+    })
+}
+
 pub(crate) fn extract_wasm_providers(
     node: &Node,
 ) -> (BTreeMap<String, RawWasmProviderSpec>, Vec<PackFinding>) {
@@ -558,7 +705,7 @@ pub(crate) fn extract_wasm_providers(
             .and_then(|v| u64::try_from(v).ok())
             .unwrap_or(DEFAULT_WASM_CALL_FUEL)
             .clamp(100, 1_000_000);
-        let canonical_bytes = format!("{slot}|{module_path}|{export}|{max_fuel}").into_bytes();
+        let canonical_bytes = canonical_wasm_claim_bytes(&slot, module_path, &export, max_fuel);
         out.insert(
             slot,
             RawWasmProviderSpec {
@@ -571,4 +718,16 @@ pub(crate) fn extract_wasm_providers(
         );
     }
     (out, findings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::canonical_wasm_claim_bytes;
+
+    #[test]
+    fn wasm_claim_encoding_is_unambiguous_across_pipe_delimiters() {
+        let a = canonical_wasm_claim_bytes("match.cpu_playcall", "a.wasm", "b.wasm|choose", 1000);
+        let b = canonical_wasm_claim_bytes("match.cpu_playcall", "a.wasm|b.wasm", "choose", 1000);
+        assert_ne!(a, b);
+    }
 }

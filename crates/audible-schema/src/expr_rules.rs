@@ -20,12 +20,12 @@
 //!   `Err(EvalError)` so hosts can surface diagnostics cleanly.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::path::PathBuf;
 
 use crate::expr_decl::{
-    HOOK_ROW_FIELDS, MAX_WASM_MODULE_BYTES, RawHookSpec, RawScriptSpec, RawWasmProviderSpec,
-    SCRIPT_ROW_FIELDS, WASM_PROVIDER_ROW_FIELDS, extract_hooks, extract_scripts,
-    extract_wasm_providers, hook_when_signature,
+    HOOK_ROW_FIELDS, RawHookSpec, RawScriptSpec, RawWasmProviderSpec, SCRIPT_ROW_FIELDS,
+    WASM_PROVIDER_ROW_FIELDS, extract_hooks, extract_scripts, extract_wasm_providers,
+    hook_when_signature, load_declared_wasm_provider,
 };
 use crate::finding::Finding as SchemaFinding;
 use crate::spec::{RULES_DIR, RULES_DOC};
@@ -39,7 +39,6 @@ use kit_pack::key::Key;
 use kit_pack::loader::{Content, FileRole, Finding as PackFinding, Rule, RuleCx, SemanticClaim};
 use kit_pack::node::Node;
 use kit_pack::provenance::Op;
-use kit_pack::source::RelPath;
 use serde_json::Value;
 
 pub use crate::expr_decl::{
@@ -514,6 +513,20 @@ impl CompiledRules {
     /// semantic resource across distinct `rules/*.json` files or if compilation
     /// fails.
     pub fn compile_from_content(content: &Content) -> Result<Self, Vec<SchemaFinding>> {
+        Self::compile_from_content_with_roots(content, &[])
+    }
+
+    /// Like [`Self::compile_from_content`], supplying optional on-disk pack root
+    /// directories indexed by load-order layer so `.wasm` assets are size-bounded
+    /// before reading into memory.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::compile_from_content`].
+    pub fn compile_from_content_with_roots(
+        content: &Content,
+        pack_roots: &[Option<PathBuf>],
+    ) -> Result<Self, Vec<SchemaFinding>> {
         let mut doc_base_layers: BTreeMap<String, usize> = BTreeMap::new();
         let mut doc_layer_sources: BTreeMap<(String, usize), String> = BTreeMap::new();
         for (layer_idx, pack) in content.packs.iter().enumerate() {
@@ -715,76 +728,14 @@ impl CompiledRules {
                     });
                 }
                 ClaimPayload::WasmProvider(slot, spec) => {
-                    let rel = RelPath::parse(&spec.module_path).map_err(|_| {
-                        vec![SchemaFinding::new(
-                            RULES_DIR,
-                            JsonPointer::from_tokens(["wasm_providers", slot, "module"]),
-                            format!("invalid WASM module path `{}`", spec.module_path),
-                        )]
-                    })?;
-                    let asset = content.asset(&rel).ok_or_else(|| {
-                        vec![SchemaFinding::new(
-                            RULES_DIR,
-                            JsonPointer::from_tokens(["wasm_providers", slot, "module"]),
-                            format!(
-                                "WASM provider `{slot}` references missing asset `{}`",
-                                spec.module_path
-                            ),
-                        )]
-                    })?;
-                    // Prevent cross-pack payload hijacking: the `.wasm` bytes MUST
-                    // come from the exact same pack/layer that owns the declaration!
-                    if asset.layer != winner.layer || *asset.pack != winner.pack {
-                        return Err(vec![SchemaFinding::new(
-                            RULES_DIR,
-                            JsonPointer::from_tokens(["wasm_providers", slot, "module"]),
-                            format!(
-                                "WASM provider `{slot}` declared by pack `{}` (layer {}) cannot execute `.wasm` asset `{}` supplied by pack `{}` (layer {})",
-                                winner.pack,
-                                winner.layer,
-                                spec.module_path,
-                                asset.pack,
-                                asset.layer,
-                            ),
-                        )]);
-                    }
-                    let bytes = asset.read().map_err(|err| {
-                        vec![SchemaFinding::new(
-                            RULES_DIR,
-                            JsonPointer::from_tokens(["wasm_providers", slot, "module"]),
-                            format!("failed to read WASM module `{}`: {err}", spec.module_path),
-                        )]
-                    })?;
-                    if bytes.len() > MAX_WASM_MODULE_BYTES {
-                        return Err(vec![SchemaFinding::new(
-                            RULES_DIR,
-                            JsonPointer::from_tokens(["wasm_providers", slot, "module"]),
-                            format!(
-                                "WASM module `{}` ({} bytes) exceeds maximum of {MAX_WASM_MODULE_BYTES} bytes",
-                                spec.module_path,
-                                bytes.len()
-                            ),
-                        )]);
-                    }
-                    if bytes.len() < 4 || &bytes[..4] != b"\0asm" {
-                        return Err(vec![SchemaFinding::new(
-                            RULES_DIR,
-                            JsonPointer::from_tokens(["wasm_providers", slot, "module"]),
-                            format!(
-                                "WASM module `{}` does not begin with binary WebAssembly magic header",
-                                spec.module_path
-                            ),
-                        )]);
-                    }
-                    declared_wasm.push(DeclaredWasmProvider {
-                        layer: winner.layer,
-                        pack: winner.pack.clone(),
-                        slot: slot.clone(),
-                        module_path: spec.module_path.clone(),
-                        export: spec.export.clone(),
-                        max_fuel: spec.max_fuel,
-                        wasm_bytes: Arc::from(bytes),
-                    });
+                    declared_wasm.push(load_declared_wasm_provider(
+                        content,
+                        pack_roots,
+                        winner.layer,
+                        &winner.pack,
+                        slot,
+                        spec,
+                    )?);
                 }
             }
         }

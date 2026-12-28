@@ -13,8 +13,8 @@ use audible_client::game_host::GameHostState;
 use audible_client::league_load::load_pack_stack;
 use audible_client::mod_runtime::{
     AudibleCommand, AudibleHookHandler, AudibleModRuntime, CAP_AUDIO_CUE, CAP_MATCH_BANNER,
-    CAP_MATCH_SCORE, CAP_MOD_STATE_WRITE, CpuPlaycallProvider, HOOK_PLAY_START, HookEmitError,
-    PackMatchRules, SLOT_CPU_PLAYCALL,
+    CAP_MATCH_SCORE, CAP_MOD_STATE_WRITE, CpuPlaycallOutcome, CpuPlaycallProvider, HOOK_PLAY_START,
+    HookEmitError, PackMatchRules, SLOT_CPU_PLAYCALL,
 };
 use audible_core::{
     AudioEvent, ControlMode, CpuPlayChoice, FrameBuffer, GameScreen, GameSession, MatchEvent,
@@ -590,7 +590,9 @@ fn production_host_auto_wires_declarative_hooks_scripts_providers_and_isolated_m
             pack: PackId::new("prod-mod").unwrap(),
             provider_id: "live_ai".to_owned(),
         },
-        CpuPlaycallProvider(Arc::new(|_, _, _, _| CpuPlayChoice::FieldGoal)),
+        CpuPlaycallProvider(Arc::new(|_, _, _, _| {
+            CpuPlaycallOutcome::Choose(CpuPlayChoice::FieldGoal)
+        })),
     );
     let providers = host
         .mod_runtime()

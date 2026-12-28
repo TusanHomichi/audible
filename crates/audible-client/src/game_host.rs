@@ -246,18 +246,9 @@ impl GameHostState {
                     .collect::<Vec<_>>()
                     .join("\n")
             })?;
-        let shader_overrides = build_shader_overrides(&loaded.content);
-        for diag in shader_overrides.diagnostics() {
-            let detail = diag
-                .errors
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join("; ");
-            let msg = format!(
-                "shader slot `{}` (pack `{}`) fell back to built-in WGSL: {detail}",
-                diag.slot_id, diag.owner
-            );
+        let (shader_overrides, shader_warnings) =
+            build_shader_overrides(&loaded.content, &loaded.pack_paths);
+        for msg in shader_warnings {
             warn!("{msg}");
             mod_runtime.push_warning(msg);
         }
@@ -563,7 +554,8 @@ pub fn run_windowed(config: WindowLaunchConfig) -> Result<(), String> {
 pub fn install_game_client(app: &mut App, state: GameHostState) {
     let palette = state.theme_palette.clone();
     let shaders = state.shader_overrides.clone();
-    app.insert_resource(ClearColor(Color::BLACK))
+    let viewport_bg = palette.color(UiTrustZone::Moddable, "viewport.bg", Color::BLACK);
+    app.insert_resource(ClearColor(viewport_bg))
         .insert_resource(Time::<Fixed>::from_hz(DEFAULT_FIXED_HZ))
         .insert_resource(palette)
         .insert_resource(shaders)

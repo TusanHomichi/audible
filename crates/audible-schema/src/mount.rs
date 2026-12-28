@@ -16,7 +16,7 @@ use kit_pack::loader::{Content, LoadOptions};
 use kit_pack::report::{KitPackError, Report};
 use kit_pack::resolver::ResolvedPlan;
 use kit_pack::source::{DirectorySource, RelPath};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Why a pack set does not mount.
@@ -133,10 +133,11 @@ pub fn load_options_with_rules(options: &LoadOptions) -> LoadOptions {
     options
 }
 
-fn finish_mount(content: Content) -> Result<Mounted, MountError> {
+fn finish_mount(content: Content, pack_roots: &[Option<PathBuf>]) -> Result<Mounted, MountError> {
     let league = decode_league(&content).map_err(MountError::League)?;
     let chr = read_chr(&content, Vec::new()).map_err(MountError::League)?;
-    let rules = CompiledRules::compile_from_content(&content).map_err(MountError::League)?;
+    let rules = CompiledRules::compile_from_content_with_roots(&content, pack_roots)
+        .map_err(MountError::League)?;
     let presentation = CompiledPresentation::from_content(&content).map_err(MountError::League)?;
     Ok(Mounted {
         content,
@@ -145,6 +146,13 @@ fn finish_mount(content: Content) -> Result<Mounted, MountError> {
         rules,
         presentation,
     })
+}
+
+fn plan_pack_roots(catalog: &PackCatalog<AudibleExt>, plan: &ResolvedPlan) -> Vec<Option<PathBuf>> {
+    plan.load_order
+        .iter()
+        .map(|id| catalog.get(id).and_then(|found| found.path.clone()))
+        .collect()
 }
 
 /// Loads `packs` (the root first, then overlays in load order) and reads
@@ -159,9 +167,13 @@ pub fn load(
     sources: &mut SourceMap,
 ) -> Result<Mounted, MountError> {
     let options = load_options_with_rules(options);
+    let pack_roots: Vec<Option<PathBuf>> = packs
+        .iter()
+        .map(|p| p.source.path().map(Path::to_path_buf))
+        .collect();
     let content =
         kit_pack::load(&spec::content_spec(), packs, &options, sources).map_err(MountError::Kit)?;
-    finish_mount(content)
+    finish_mount(content, &pack_roots)
 }
 
 /// Loads a [`ResolvedPlan`] from `catalog` using the catalog's own
@@ -178,10 +190,11 @@ pub fn load_plan(
     options: &LoadOptions,
 ) -> Result<Mounted, MountError> {
     let options = load_options_with_rules(options);
+    let pack_roots = plan_pack_roots(catalog, plan);
     let content = catalog
         .load_plan(&spec::content_spec(), plan, &options)
         .map_err(MountError::Kit)?;
-    finish_mount(content)
+    finish_mount(content, &pack_roots)
 }
 
 /// Runs the offline validator on a [`ResolvedPlan`] from `catalog` using the
@@ -197,10 +210,11 @@ pub fn check_plan(
     options: &LoadOptions,
 ) -> Result<Mounted, MountError> {
     let options = load_options_with_rules(options);
+    let pack_roots = plan_pack_roots(catalog, plan);
     let content = catalog
         .check_plan(&spec::content_spec(), plan, &options)
         .map_err(MountError::Kit)?;
-    finish_mount(content)
+    finish_mount(content, &pack_roots)
 }
 
 /// The offline validator checks every document, including the league's rules.

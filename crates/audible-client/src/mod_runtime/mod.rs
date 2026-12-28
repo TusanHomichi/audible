@@ -55,7 +55,8 @@ use declarative::{
 use script_host::{AudibleScriptHost, lower_declared_script};
 
 pub use rules_adapter::{
-    CpuPlaycallFn, CpuPlaycallProvider, PackMatchRules, SharedCpuPlaycall, SharedRuleDiagnostics,
+    CpuPlaycallFn, CpuPlaycallOutcome, CpuPlaycallProvider, PackMatchRules, SharedCpuPlaycall,
+    SharedRuleDiagnostics,
 };
 pub use script_host::AudibleScriptOp;
 pub use types::{
@@ -120,6 +121,7 @@ pub struct AudibleModRuntime {
     shared_cpu_playcall: SharedCpuPlaycall,
     shared_rule_diagnostics: SharedRuleDiagnostics,
     shared_mod_state: wasm_provider::SharedModStateSnapshot,
+    has_wasm_providers: bool,
     scheduler: ScriptScheduler<AudibleScriptOp>,
     commands: CommandBuffer<AudibleCommand>,
     tracker: DispatchTracker,
@@ -141,6 +143,7 @@ impl AudibleModRuntime {
             shared_cpu_playcall: Arc::new(RwLock::new(None)),
             shared_rule_diagnostics: Arc::new(Mutex::new(BTreeSet::new())),
             shared_mod_state: Arc::new(RwLock::new(ModStateFile::empty())),
+            has_wasm_providers: false,
             scheduler: ScriptScheduler::new(SchedulerLimits::default()),
             commands: CommandBuffer::new(RuntimeBudget::default().max_commands_per_event),
             tracker: DispatchTracker::new(),
@@ -170,6 +173,7 @@ impl AudibleModRuntime {
             shared_cpu_playcall: Arc::new(RwLock::new(None)),
             shared_rule_diagnostics: Arc::new(Mutex::new(BTreeSet::new())),
             shared_mod_state: Arc::new(RwLock::new(ModStateFile::empty())),
+            has_wasm_providers: false,
             scheduler: ScriptScheduler::new(SchedulerLimits::default()),
             commands: CommandBuffer::new(RuntimeBudget::default().max_commands_per_event),
             tracker: DispatchTracker::new(),
@@ -217,6 +221,9 @@ impl AudibleModRuntime {
     }
 
     fn sync_mod_state_snapshot(&self) {
+        if !self.has_wasm_providers {
+            return;
+        }
         if let Ok(mut guard) = self.shared_mod_state.write() {
             *guard = self.mod_state.clone();
         }
@@ -317,7 +324,9 @@ impl AudibleModRuntime {
             self.set_hooks(registry);
         }
         if let Some(providers) = staged_providers {
+            self.has_wasm_providers = true;
             self.set_providers(providers);
+            self.sync_mod_state_snapshot();
         }
         if !lowered_scripts.is_empty() {
             if self.scheduler.active_count() == 0 {
@@ -470,20 +479,21 @@ impl AudibleModRuntime {
             }
         }
         let mut deferred = Vec::new();
+        let mut state_changed = false;
         for envelope in self.commands.drain() {
             match envelope.command {
                 AudibleCommand::SetFlag { key, value } => {
                     if let Ok(state_key) = StateKey::parse(&key) {
                         self.mod_state.set_flag(&state_key, value);
                         self.mod_state_dirty = true;
-                        self.sync_mod_state_snapshot();
+                        state_changed = true;
                     }
                 }
                 AudibleCommand::SetVar { key, value } => {
                     if let Ok(state_key) = StateKey::parse(&key) {
                         self.mod_state.set_var(&state_key, value);
                         self.mod_state_dirty = true;
-                        self.sync_mod_state_snapshot();
+                        state_changed = true;
                     }
                 }
                 other => deferred.push((envelope.layer, envelope.pack, other)),
@@ -493,7 +503,9 @@ impl AudibleModRuntime {
             let granted = self.capabilities_for(&pack);
             let _ = self.commands.push(layer, &pack, &granted, cmd);
         }
-        self.sync_mod_state_snapshot();
+        if state_changed {
+            self.sync_mod_state_snapshot();
+        }
     }
 
     /// Delivers a named signal to waiting coroutines.
@@ -731,20 +743,21 @@ impl AudibleModRuntime {
     }
 
     fn commit_commands(&mut self, session: &mut GameSession) {
+        let mut state_changed = false;
         for envelope in self.commands.drain() {
             match envelope.command {
                 AudibleCommand::SetFlag { key, value } => {
                     if let Ok(state_key) = StateKey::parse(&key) {
                         self.mod_state.set_flag(&state_key, value);
                         self.mod_state_dirty = true;
-                        self.sync_mod_state_snapshot();
+                        state_changed = true;
                     }
                 }
                 AudibleCommand::SetVar { key, value } => {
                     if let Ok(state_key) = StateKey::parse(&key) {
                         self.mod_state.set_var(&state_key, value);
                         self.mod_state_dirty = true;
-                        self.sync_mod_state_snapshot();
+                        state_changed = true;
                     }
                 }
                 AudibleCommand::EmitBanner {
@@ -767,6 +780,9 @@ impl AudibleModRuntime {
                     }
                 }
             }
+        }
+        if state_changed {
+            self.sync_mod_state_snapshot();
         }
     }
 }

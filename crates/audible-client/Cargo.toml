@@ -32,9 +32,11 @@ kit-state.workspace = true
 kit-ui.workspace = true
 kit-viewport.workspace = true
 kit-wasm.workspace = true
+naga.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+wasmparser.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

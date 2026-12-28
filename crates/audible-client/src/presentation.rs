@@ -1,17 +1,22 @@
 //! Phase 4 presentation adapters (`kit-ui` + `kit-bevy-shell::presentation`):
 //!
-//! - [`ThemePalette`] with strict [`UiTrustZone::TrustedOverlay`] isolation for
-//!   protected shell overlays (`F1` Help, `F2` Options, recovery/error dialogs)
-//!   vs [`UiTrustZone::Moddable`] for pack-restylable HUD/scoreboard UI.
+//! - [`ThemePalette`] with strict [`kit_ui::UiTrustZone::TrustedOverlay`]
+//!   isolation for protected shell overlays (`F1` Help, `F2` Options,
+//!   recovery/error dialogs) vs [`kit_ui::UiTrustZone::Moddable`] for
+//!   pack-restylable viewport/HUD presentation.
 //! - [`ShaderOverrides`] registering Audible's built-in presentation shader
-//!   slots (`post.broadcast`, `field.overlay`) with fail-closed validation of
-//!   pack `assets/shaders/<slot>.wgsl` overrides.
+//!   slots (`post.broadcast`, `field.overlay`) with bounded reads, static
+//!   `kit-ui` validation, real `naga` WGSL compilation checks, and fail-closed
+//!   fallback to built-in WGSL.
 //! - Logical [`AudioCueTable`] resolution against mounted pack content using
 //!   layer-first precedence across `.ogg` and `.wav` assets.
 
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
 use audible_schema::SHADERS_DIR;
 use kit_bevy_shell::presentation::{ShaderOverrides, ThemePalette};
-use kit_pack::loader::Content;
+use kit_pack::loader::{AssetFile, Content};
 use kit_pack::source::RelPath;
 use kit_ui::{
     AudioCueTable, ResolvedAudioCue, Rgba8, ShaderLimits, ShaderSlotSpec, ShaderStage, ThemeError,
@@ -56,10 +61,13 @@ pub fn trusted_overlay_theme() -> ThemeSpec {
 }
 
 /// Built-in default theme for [`kit_ui::UiTrustZone::Moddable`] HUD, banner,
-/// and scoreboard presentation before any pack overlay is applied.
+/// viewport backdrop, and scoreboard presentation before any pack overlay is
+/// applied.
 #[must_use]
 pub fn default_moddable_theme() -> ThemeSpec {
     let mut spec = ThemeSpec::default();
+    spec.colors
+        .insert("viewport.bg".to_owned(), Rgba8::new(0, 0, 0, 255));
     spec.colors
         .insert("hud.bg".to_owned(), Rgba8::new(8, 16, 32, 230));
     spec.colors
@@ -110,13 +118,73 @@ pub fn default_shader_overrides() -> ShaderOverrides {
     overrides
 }
 
+enum ShaderReadError {
+    TooLarge { found: u64, max: usize },
+    Io(String),
+    InvalidUtf8(String),
+}
+
+fn read_bounded_shader_source(
+    asset: &AssetFile<'_>,
+    pack_root: Option<&Path>,
+    max_bytes: usize,
+) -> Result<String, ShaderReadError> {
+    let bytes = if let Some(root) = pack_root
+        && root.is_dir()
+    {
+        let full = root.join(asset.file.as_str());
+        let file = kit_io::open_regular_nonblocking(&full)
+            .map_err(|err| ShaderReadError::Io(format!("{}: {err}", full.display())))?;
+        if let Ok(meta) = file.metadata()
+            && meta.len() > max_bytes as u64
+        {
+            return Err(ShaderReadError::TooLarge {
+                found: meta.len(),
+                max: max_bytes,
+            });
+        }
+        let cap = (max_bytes as u64).saturating_add(1);
+        let mut buf = Vec::new();
+        file.take(cap)
+            .read_to_end(&mut buf)
+            .map_err(|err| ShaderReadError::Io(format!("{}: {err}", full.display())))?;
+        if buf.len() > max_bytes {
+            return Err(ShaderReadError::TooLarge {
+                found: buf.len() as u64,
+                max: max_bytes,
+            });
+        }
+        buf
+    } else {
+        let buf = asset
+            .read()
+            .map_err(|err| ShaderReadError::Io(err.to_string()))?;
+        if buf.len() > max_bytes {
+            return Err(ShaderReadError::TooLarge {
+                found: buf.len() as u64,
+                max: max_bytes,
+            });
+        }
+        buf
+    };
+
+    String::from_utf8(bytes).map_err(|err| ShaderReadError::InvalidUtf8(err.to_string()))
+}
+
 /// Validates and loads any pack-supplied `assets/shaders/<slot>.wgsl` overrides
-/// from `content`, falling back fail-closed to built-in WGSL and recording
-/// structured [`kit_ui::ShaderDiagnostic`]s on invalid or unreadable shaders.
+/// from `content`, enforcing bounded reads, static `kit-ui` safety rules, and
+/// real `naga` WGSL frontend parsing (`ShaderOverrides::mark_compile_failed` on
+/// syntax/semantic errors), falling back fail-closed to built-in WGSL and
+/// returning actionable diagnostics for every fallback.
 #[must_use]
-pub fn build_shader_overrides(content: &Content) -> ShaderOverrides {
+pub fn build_shader_overrides(
+    content: &Content,
+    pack_paths: &[PathBuf],
+) -> (ShaderOverrides, Vec<String>) {
     let mut overrides = default_shader_overrides();
+    let mut warnings = Vec::new();
     let limits = ShaderLimits::default();
+
     for slot_id in [SHADER_SLOT_POST_BROADCAST, SHADER_SLOT_FIELD_OVERLAY] {
         let Ok(rel) = RelPath::parse(&format!("{SHADERS_DIR}/{slot_id}.wgsl")) else {
             continue;
@@ -124,16 +192,54 @@ pub fn build_shader_overrides(content: &Content) -> ShaderOverrides {
         let Some(asset) = content.asset(&rel) else {
             continue;
         };
-        let source = match asset.read() {
-            Ok(bytes) => match String::from_utf8(bytes) {
-                Ok(text) => text,
-                Err(_) => "\0".to_owned(),
-            },
-            Err(_) => "\0".to_owned(),
+        let pack_root = pack_paths.get(asset.layer).map(PathBuf::as_path);
+        let source = match read_bounded_shader_source(&asset, pack_root, limits.max_wgsl_bytes) {
+            Ok(text) => text,
+            Err(ShaderReadError::TooLarge { found, max }) => {
+                warnings.push(format!(
+                    "shader slot `{slot_id}` (pack `{}`) fell back to built-in WGSL: file size ({found} bytes) exceeds maximum of {max} bytes",
+                    asset.pack
+                ));
+                continue;
+            }
+            Err(ShaderReadError::Io(err)) => {
+                warnings.push(format!(
+                    "shader slot `{slot_id}` (pack `{}`) fell back to built-in WGSL: I/O read failed: {err}",
+                    asset.pack
+                ));
+                continue;
+            }
+            Err(ShaderReadError::InvalidUtf8(err)) => {
+                warnings.push(format!(
+                    "shader slot `{slot_id}` (pack `{}`) fell back to built-in WGSL: invalid UTF-8: {err}",
+                    asset.pack
+                ));
+                continue;
+            }
         };
-        let _ = overrides.apply_override(slot_id, asset.pack.clone(), source, &limits);
+
+        if let Ok(true) =
+            overrides.apply_override(slot_id, asset.pack.clone(), source.clone(), &limits)
+            && let Err(parse_err) = naga::front::wgsl::parse_str(&source)
+        {
+            let _ = overrides.mark_compile_failed(slot_id, parse_err.emit_to_string(&source));
+        }
     }
-    overrides
+
+    for diag in overrides.diagnostics() {
+        let detail = diag
+            .errors
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("; ");
+        warnings.push(format!(
+            "shader slot `{}` (pack `{}`) fell back to built-in WGSL: {detail}",
+            diag.slot_id, diag.owner
+        ));
+    }
+
+    (overrides, warnings)
 }
 
 /// Resolves logical audio cue `cue_id` against `content` using layer-first
