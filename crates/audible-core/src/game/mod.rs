@@ -187,13 +187,16 @@ impl GameSession {
         }
     }
 
-    /// Awards host/mod-granted bonus points to `side` during an active match.
+    /// Awards host/mod-granted bonus points to `side` during an active,
+    /// in-progress match.
+    ///
+    /// Returns `false` if not in a match or if the match has already reached
+    /// [`MatchPhase::FinalScore`].
     pub fn award_bonus_points(&mut self, side: TeamSide, points: u16) -> bool {
         let GameScreen::Match { state, .. } = &mut self.screen else {
             return false;
         };
-        state.award_bonus_points(side, points);
-        true
+        state.award_bonus_points(side, points)
     }
 
     /// Displays a non-intrusive mod banner HUD overlay during an active match
@@ -642,7 +645,19 @@ impl GameSession {
         let fgs_a = (next() % 3) as u16;
         let tds_h = (next() % 5) as u16;
         let fgs_h = (next() % 3) as u16;
-        (tds_a * 7 + fgs_a * 3, tds_h * 7 + fgs_h * 3)
+        let td_total = self
+            .rules
+            .score_points(crate::rules::ScoreKind::Touchdown)
+            .saturating_add(self.rules.score_points(crate::rules::ScoreKind::ExtraPoint));
+        let fg_pts = self.rules.score_points(crate::rules::ScoreKind::FieldGoal);
+        (
+            tds_a
+                .saturating_mul(td_total)
+                .saturating_add(fgs_a.saturating_mul(fg_pts)),
+            tds_h
+                .saturating_mul(td_total)
+                .saturating_add(fgs_h.saturating_mul(fg_pts)),
+        )
     }
 }
 

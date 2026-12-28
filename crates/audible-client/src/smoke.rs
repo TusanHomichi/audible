@@ -32,6 +32,8 @@ pub struct SmokeSummary {
     pub audio_peak: f32,
     /// Number of non-black pixels in the final `256 x 240` NES frame.
     pub lit_pixels: usize,
+    /// Non-fatal mod runtime warnings drained during the smoke run.
+    pub runtime_warnings: Vec<String>,
 }
 
 impl SmokeSummary {
@@ -257,8 +259,9 @@ pub fn run_pack_smoke_with_dump(
         ));
     }
 
-    for warning in mod_runtime.drain_warnings() {
-        bevy::log::warn!("mod runtime: {warning}");
+    let runtime_warnings = mod_runtime.drain_warnings();
+    for warning in &runtime_warnings {
+        eprintln!("smoke warning: {warning}");
     }
 
     Ok(SmokeSummary {
@@ -267,5 +270,6 @@ pub fn run_pack_smoke_with_dump(
         audio_events,
         audio_peak,
         lit_pixels,
+        runtime_warnings,
     })
 }

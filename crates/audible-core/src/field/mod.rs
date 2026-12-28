@@ -544,14 +544,21 @@ impl MatchState {
     }
 
     /// Awards host/mod-granted bonus points to `side` in the current quarter.
-    pub fn award_bonus_points(&mut self, side: TeamSide, points: u16) {
+    ///
+    /// Returns `false` without mutating scores once the match has reached
+    /// [`MatchPhase::FinalScore`].
+    pub fn award_bonus_points(&mut self, side: TeamSide, points: u16) -> bool {
+        if self.is_finished() {
+            return false;
+        }
         if points == 0 {
-            return;
+            return true;
         }
         let q = usize::from(self.quarter.saturating_sub(1)).min(4);
         let stats = self.stats_mut(side);
         stats.score = stats.score.saturating_add(points);
         stats.quarter_points[q] = stats.quarter_points[q].saturating_add(points);
+        true
     }
 
     /// Displays a non-intrusive mod banner HUD overlay without altering

@@ -455,7 +455,8 @@ impl AudibleModRuntime {
                 let hook_id = HookId::new(decl.hook.clone())
                     .map_err(|err| format!("hook `{}`: {err}", decl.id))?;
                 let phase = parse_hook_phase(&decl.phase)?;
-                let handler = lower_declared_hook(decl, self.shared_rule_diagnostics())?;
+                let granted = self.capabilities_for(&decl.pack);
+                let handler = lower_declared_hook(decl, &granted, self.shared_rule_diagnostics())?;
                 builder.register(
                     hook_id,
                     HookMeta {
@@ -505,7 +506,8 @@ impl AudibleModRuntime {
                     }
                 ));
             }
-            let prog = lower_declared_script(script)
+            let granted = self.capabilities_for(&script.pack);
+            let prog = lower_declared_script(script, &granted)
                 .map_err(|err| format!("script `{}`: {err}", script.id))?;
             staged_scheduler
                 .spawn(script.layer, script.pack.clone(), Arc::clone(&prog))
@@ -944,7 +946,12 @@ impl AudibleModRuntime {
                 }
                 AudibleCommand::AwardBonusPoints { side, points } => {
                     let capped = points.min(MAX_BONUS_POINTS_PER_CMD);
-                    let _ = session.award_bonus_points(side, capped);
+                    if !session.award_bonus_points(side, capped) {
+                        self.warnings.push(format!(
+                            "pack `{}`: ignored AwardBonusPoints({side:?}, {capped}) because no active in-progress match is running",
+                            envelope.pack
+                        ));
+                    }
                 }
             }
         }

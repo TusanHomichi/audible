@@ -10,15 +10,20 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use audible_client::game_host::{GameHostState, install_game_client};
 use audible_client::league_load::load_pack_stack;
 use audible_client::mod_runtime::{AudibleModRuntime, CAP_MOD_STATE_WRITE};
 use audible_client::smoke::run_pack_smoke;
-use audible_core::{GameScreen, Pad, StartStage, StartupCondition};
+use audible_core::{
+    ControlMode, GameScreen, GameSession, MatchEvent, MatchPhase, MatchRules, MatchState, Pad,
+    ScoreKind, StartStage, StartupCondition, TeamSide,
+};
 use audible_schema::AudibleSettings;
 use bevy::input::InputPlugin;
-use bevy::prelude::{App, AppExit, Assets, Font, Image, MinimalPlugins};
+use bevy::prelude::{App, Assets, Font, Image, MinimalPlugins, Window, With, default};
+use bevy::window::{PrimaryWindow, WindowCloseRequested, WindowPlugin};
 use kit_settings::{MigrationContext, Store};
 use kit_state::StateKey;
 
@@ -181,20 +186,42 @@ fn normal_window_close_app_exit_flushes_dirty_mod_state() {
     assert!(!state_path.exists());
 
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, InputPlugin))
-        .init_resource::<Assets<Image>>()
-        .init_resource::<Assets<Font>>();
+    app.add_plugins((
+        MinimalPlugins,
+        InputPlugin,
+        WindowPlugin {
+            primary_window: Some(Window::default()),
+            ..default()
+        },
+    ))
+    .init_resource::<Assets<Image>>()
+    .init_resource::<Assets<Font>>();
     install_game_client(&mut app, host);
     app.update();
-    assert!(!state_path.exists(), "not flushed yet before AppExit");
+    assert!(
+        !state_path.exists(),
+        "not flushed yet before window closure"
+    );
 
-    // Simulate OS window close (AppExit::Success written without Ctrl+Q or max_frames).
-    app.world_mut().write_message(AppExit::Success);
+    // Trigger real Bevy window closure: WindowCloseRequested -> close_when_requested
+    // -> ExitSystems (exit_on_all_closed writes AppExit in Last) -> OnAppExitSystems
+    // (flush_on_app_exit runs AFTER ExitSystems in Last and flushes dirty mod state!).
+    let primary_window = app
+        .world_mut()
+        .query_filtered::<bevy::prelude::Entity, With<PrimaryWindow>>()
+        .single(app.world())
+        .expect("primary window spawned");
+    app.world_mut().write_message(WindowCloseRequested {
+        window: primary_window,
+    });
+    // Frame 1 marks ClosingWindow; frame 2 despawns the window, fires ExitSystems,
+    // and runs flush_on_app_exit in OnAppExitSystems in the same Last pass.
+    app.update();
     app.update();
 
     assert!(
         state_path.is_file(),
-        "AppExit in Last schedule must flush dirty mod state to {}",
+        "OnAppExitSystems after ExitSystems must flush dirty mod state to {}",
         state_path.display()
     );
     let raw = fs::read_to_string(&state_path).expect("read flushed mod state");
@@ -610,6 +637,12 @@ fn headless_smoke_executes_valid_phase1_phase2_pack() {
     let base_dir = tmp.path().join("base");
     make_base_copy(&base_dir);
 
+    let baseline =
+        run_pack_smoke(std::slice::from_ref(&base_dir)).expect("baseline smoke succeeds");
+    assert!(baseline.runtime_warnings.is_empty());
+
+    // Overlay with NO formula changes (identical gameplay) plus Phase 2 hooks & scripts
+    // emitting observable extra SFX cues on every play start and on first snap.
     let mod_dir = tmp.path().join("smoke-mod");
     write_overlay(
         &mod_dir,
@@ -617,9 +650,6 @@ fn headless_smoke_executes_valid_phase1_phase2_pack() {
         &[(
             "patches/rules/smoke.json",
             r#"{
-                "formulas": {
-                    "move.rating_to_speed_milli": { "expr": "190" }
-                },
                 "hooks": {
                     "boot": {
                         "hook": "match.on_play_start",
@@ -628,6 +658,12 @@ fn headless_smoke_executes_valid_phase1_phase2_pack() {
                         "command": "set_flag",
                         "key": "smoke-mod:ready",
                         "flag": true
+                    },
+                    "play_sfx_on_play": {
+                        "hook": "match.on_play_start",
+                        "phase": "after",
+                        "command": "play_sfx",
+                        "sfx": "first_down"
                     }
                 },
                 "scripts": {
@@ -643,9 +679,247 @@ fn headless_smoke_executes_valid_phase1_phase2_pack() {
         )],
     );
 
-    let summary = run_pack_smoke(&[base_dir, mod_dir])
+    let summary = run_pack_smoke(&[base_dir.clone(), mod_dir])
         .expect("headless smoke must succeed on valid Phase 1+2 pack");
     assert!(summary.frames_stepped > 700);
-    assert!(summary.audio_events > 0);
     assert!(summary.lit_pixels > 0);
+    assert!(summary.runtime_warnings.is_empty());
+    assert!(
+        summary.audio_events > baseline.audio_events,
+        "Phase 2 hook/script SFX cues must produce strictly more RP2A03 events ({} vs baseline {})",
+        summary.audio_events,
+        baseline.audio_events
+    );
+
+    // Also verify unauthorized runtime hook emit surfaces in SmokeSummary::runtime_warnings.
+    let warn_mod = tmp.path().join("warn-mod");
+    write_overlay(
+        &warn_mod,
+        r#"{"schema_version":1,"id":"warn-mod","name":"Warn Mod","version":"1.0.0","kind":"overlay"}"#,
+        &[(
+            "patches/rules/warn.json",
+            r#"{
+                "hooks": {
+                    "unauth": {
+                        "hook": "match.on_play_start",
+                        "phase": "after",
+                        "command": "emit_banner",
+                        "title": "DENIED",
+                        "detail": "NO CAP",
+                        "ticks": 10
+                    }
+                }
+            }"#,
+        )],
+    );
+    let warned = run_pack_smoke(&[base_dir, warn_mod]).expect("smoke completes with warning");
+    assert!(
+        warned
+            .runtime_warnings
+            .iter()
+            .any(|w| w.contains("unauth") && w.contains("emit failed")),
+        "expected unauthorized emit warning in SmokeSummary::runtime_warnings, got: {:?}",
+        warned.runtime_warnings
+    );
+}
+
+#[test]
+fn static_state_key_and_foreign_namespace_rejected_atomically_at_install() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let base_dir = tmp.path().join("base");
+    make_base_copy(&base_dir);
+
+    // 1. Malformed static state key (missing `<pack_id>:` separator) in hook fails atomically.
+    let bad_key_mod = tmp.path().join("bad-key");
+    write_overlay(
+        &bad_key_mod,
+        &format!(
+            r#"{{"schema_version":1,"id":"bad-key","name":"Bad Key","version":"1.0.0","kind":"overlay","capabilities":["{CAP_MOD_STATE_WRITE}"]}}"#
+        ),
+        &[(
+            "patches/rules/bad.json",
+            r#"{
+                "hooks": {
+                    "good_boot": {
+                        "hook": "match.on_play_start",
+                        "phase": "register",
+                        "command": "set_flag",
+                        "key": "bad-key:ok",
+                        "flag": true
+                    },
+                    "malformed": {
+                        "hook": "match.on_snap",
+                        "phase": "after",
+                        "command": "set_var",
+                        "key": "missing_colon_key",
+                        "value": 1
+                    }
+                }
+            }"#,
+        )],
+    );
+    let loaded = load_pack_stack(&[base_dir.clone(), bad_key_mod]).expect("schema mounts");
+    let mut rt = AudibleModRuntime::from_content(&loaded.content, loaded.pack_grants.clone())
+        .expect("order graph");
+    let err = rt
+        .install_declared_rules(&loaded.rules)
+        .expect_err("malformed static state key must fail install_declared_rules");
+    assert!(err.contains("missing_colon_key"), "got: {err}");
+    assert_eq!(rt.hook_point_count(), 0);
+    assert!(!rt.mod_state().flag(&StateKey::parse("bad-key:ok").unwrap()));
+
+    // 2. Foreign namespace static state key in script fails atomically before committing hooks/Register.
+    let foreign_mod = tmp.path().join("foreign-key");
+    write_overlay(
+        &foreign_mod,
+        &format!(
+            r#"{{"schema_version":1,"id":"foreign-key","name":"Foreign Key","version":"1.0.0","kind":"overlay","capabilities":["{CAP_MOD_STATE_WRITE}"]}}"#
+        ),
+        &[(
+            "patches/rules/foreign.json",
+            r#"{
+                "hooks": {
+                    "good_boot": {
+                        "hook": "match.on_play_start",
+                        "phase": "register",
+                        "command": "set_flag",
+                        "key": "foreign-key:boot",
+                        "flag": true
+                    }
+                },
+                "scripts": {
+                    "steal": {
+                        "steps": [
+                            { "op": "write_flag", "key": "base:stolen", "flag": true }
+                        ]
+                    }
+                }
+            }"#,
+        )],
+    );
+    let loaded2 = load_pack_stack(&[base_dir, foreign_mod]).expect("schema mounts");
+    let mut rt2 = AudibleModRuntime::from_content(&loaded2.content, loaded2.pack_grants.clone())
+        .expect("order graph");
+    let err2 = rt2
+        .install_declared_rules(&loaded2.rules)
+        .expect_err("foreign namespace static state key must fail install_declared_rules");
+    assert!(err2.contains("foreign state key"), "got: {err2}");
+    assert_eq!(rt2.hook_point_count(), 0);
+    assert_eq!(rt2.active_script_count(), 0);
+    assert!(
+        !rt2.mod_state()
+            .flag(&StateKey::parse("foreign-key:boot").unwrap())
+    );
+}
+
+#[test]
+fn season_quick_sim_uses_score_points_finished_match_rejects_bonus_and_kickoff_td_skips_play_end() {
+    #[derive(Debug)]
+    struct CustomScoreAndFastReturnRules;
+    impl MatchRules for CustomScoreAndFastReturnRules {
+        fn rating_to_speed(&self, _rating: u8) -> f32 {
+            0.40
+        }
+        fn break_tackle_chance(&self, _cp: u8, _dh: u8, _sa: bool) -> u8 {
+            100
+        }
+        fn score_points(&self, kind: ScoreKind) -> u16 {
+            match kind {
+                ScoreKind::Touchdown => 10,
+                ScoreKind::ExtraPoint => 2,
+                ScoreKind::FieldGoal => 4,
+                ScoreKind::Safety => 2,
+            }
+        }
+    }
+
+    let loaded = load_pack_stack(&[sandbox_pack_dir()]).expect("mount sandbox");
+
+    // 1. Season quick sim uses `score_points` overrides (TD+XP=12, FG=4 -> all scores multiples of 4).
+    let mut session = GameSession::with_rules(
+        loaded.league.clone(),
+        StartupCondition::ValidExisting,
+        Arc::new(CustomScoreAndFastReturnRules),
+    );
+    let mut guard = 0usize;
+    while session.startup().stage() != StartStage::Menu {
+        let pad = match session.startup().stage() {
+            StartStage::Intro | StartStage::Title if session.frame().is_multiple_of(2) => {
+                Pad::START
+            }
+            _ => Pad::EMPTY,
+        };
+        session.step(pad);
+        guard += 1;
+        assert!(guard < 500);
+    }
+    // Select Season (menu row 1): Down -> A -> START to enter SeasonHub, then SELECT to sim week.
+    session.step(Pad::DOWN);
+    session.step(Pad::EMPTY);
+    session.step(Pad::A);
+    session.step(Pad::EMPTY);
+    session.step(Pad::SELECT);
+    if let GameScreen::SeasonHub { results, .. } = session.screen() {
+        let week0 = &results[0];
+        let mut non_zero_scores = 0usize;
+        for (a, h) in week0.iter().flatten() {
+            assert_eq!(a % 4, 0, "away score {a} must reflect TD+XP=12 / FG=4");
+            assert_eq!(h % 4, 0, "home score {h} must reflect TD+XP=12 / FG=4");
+            if *a > 0 || *h > 0 {
+                non_zero_scores += 1;
+            }
+        }
+        assert!(non_zero_scores > 0, "expected quick-simmed games in week 0");
+    } else {
+        panic!("expected SeasonHub after entering Season and simming week");
+    }
+
+    // 2. Kickoff-return TD emits MatchEvent::Score (10 pts) with NO scrimmage MatchEvent::PlayEnd!
+    let away = loaded.league.teams[0].clone();
+    let home = loaded.league.teams[1].clone();
+    let mut m = MatchState::with_rules(
+        &loaded.league,
+        away,
+        home,
+        ControlMode::CpuVsCpu,
+        7,
+        Arc::new(CustomScoreAndFastReturnRules),
+    );
+    let mut audio = Vec::new();
+    let mut kickoff_td_scored = false;
+    for _ in 0..800 {
+        m.step(Pad::EMPTY, &mut audio);
+        for ev in m.drain_match_events() {
+            match ev {
+                MatchEvent::PlayStart { .. } => {
+                    panic!("expected kickoff-return TD before first scrimmage PlayStart");
+                }
+                MatchEvent::PlayEnd { .. } => {
+                    panic!("kickoff-return TD must NOT emit scrimmage MatchEvent::PlayEnd");
+                }
+                MatchEvent::Score {
+                    kind: ScoreKind::Touchdown,
+                    points,
+                    ..
+                } => {
+                    assert_eq!(points, 10);
+                    kickoff_td_scored = true;
+                }
+                _ => {}
+            }
+        }
+        if kickoff_td_scored {
+            break;
+        }
+    }
+    assert!(kickoff_td_scored, "expected kickoff-return touchdown");
+
+    // 3. Once a match reaches MatchPhase::FinalScore, award_bonus_points is rejected cleanly!
+    let before_scores = m.scores();
+    m.phase = MatchPhase::FinalScore;
+    assert!(
+        !m.award_bonus_points(TeamSide::Away, 6),
+        "award_bonus_points must return false after FinalScore"
+    );
+    assert_eq!(m.scores(), before_scores);
 }

@@ -150,14 +150,16 @@ impl MatchState {
             }
             let td_pts = self.rules.score_points(ScoreKind::Touchdown);
             self.add_points(offense, ScoreKind::Touchdown, td_pts);
-            self.events.push(MatchEvent::PlayEnd {
-                offense,
-                gain: yards,
-                first_down: true,
-                turnover: false,
-                incomplete: false,
-                sack: false,
-            });
+            if !is_kick_return {
+                self.events.push(MatchEvent::PlayEnd {
+                    offense,
+                    gain: yards,
+                    first_down: true,
+                    turnover: false,
+                    incomplete: false,
+                    sack: false,
+                });
+            }
             audio.push(AudioEvent::PlaySfx(SfxCue::CrowdCheer));
             audio.push(AudioEvent::PlayMusic(MusicTrack::Touchdown));
             let scorer = self

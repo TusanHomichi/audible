@@ -10,6 +10,7 @@ use kit_runtime::{CapabilitySet, CommandBuffer};
 use kit_script::{ExecContext, HostStep, Instr, ScriptHost, ScriptProgram, ScriptVal, YieldKind};
 use kit_state::{ModStateFile, StateKey};
 
+use super::declarative::validate_static_state_key;
 use super::{AudibleCommand, MAX_BONUS_POINTS_PER_CMD};
 
 /// Explicit typed host opcodes callable from `kit-script` coroutines.
@@ -55,6 +56,7 @@ pub(super) fn parse_sfx_cue(raw: &str) -> Result<SfxCue, String> {
 
 pub(super) fn lower_declared_script(
     script: &DeclaredScript,
+    granted: &CapabilitySet,
 ) -> Result<Arc<ScriptProgram<AudibleScriptOp>>, String> {
     let mut code = Vec::new();
     for step in &script.steps {
@@ -67,10 +69,20 @@ pub(super) fn lower_declared_script(
                 code.push(Instr::Yield(YieldKind::WaitFrames(*ticks)));
             }
             DeclaredScriptStep::WriteFlag { key, flag } => {
+                let sample = AudibleCommand::SetFlag {
+                    key: key.clone(),
+                    value: *flag,
+                };
+                validate_static_state_key(&script.pack, granted, key, &sample)?;
                 code.push(Instr::Push(ScriptVal::Bool(*flag)));
                 code.push(Instr::WriteFlag(key.clone()));
             }
             DeclaredScriptStep::WriteVar { key, value } => {
+                let sample = AudibleCommand::SetVar {
+                    key: key.clone(),
+                    value: *value,
+                };
+                validate_static_state_key(&script.pack, granted, key, &sample)?;
                 code.push(Instr::Push(ScriptVal::Int(*value)));
                 code.push(Instr::WriteVar(key.clone()));
             }

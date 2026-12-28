@@ -9,9 +9,10 @@ use std::sync::Arc;
 use audible_core::MatchEvent;
 use audible_schema::expr_rules::{DeclaredCommand, DeclaredHook};
 use kit_expr::{EvalBudget, Val, eval};
-use kit_runtime::HookPhase;
+use kit_pack::manifest::PackId;
+use kit_runtime::{CapabilitySet, CommandPolicy, HookPhase};
 use kit_script::ScriptVal;
-use kit_state::{ModStateFile, StateLimits, parse_mod_state_str_with_limits};
+use kit_state::{ModStateFile, StateKey, StateLimits, parse_mod_state_str_with_limits};
 
 use super::rules_adapter::{SharedRuleDiagnostics, record_diagnostic};
 use super::script_host::{parse_sfx_cue, parse_team_side};
@@ -31,19 +32,51 @@ pub(super) fn parse_hook_phase(raw: &str) -> Result<HookPhase, String> {
     }
 }
 
+pub(super) fn validate_static_state_key(
+    owner: &PackId,
+    granted: &CapabilitySet,
+    raw_key: &str,
+    sample_cmd: &AudibleCommand,
+) -> Result<(), String> {
+    let parsed = StateKey::parse(raw_key)
+        .map_err(|err| format!("pack `{owner}` used invalid state key `{raw_key}`: {err}"))?;
+    if parsed.pack_id() != owner.as_str() {
+        let allowed_cross = sample_cmd
+            .cross_pack_state_capability()
+            .is_some_and(|cap| granted.contains(cap));
+        if !allowed_cross {
+            return Err(format!(
+                "pack `{owner}` cannot write foreign state key `{raw_key}` owned by `{}`",
+                parsed.pack_id()
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn lower_declared_command(
     cmd: &DeclaredCommand,
+    owner: &PackId,
+    granted: &CapabilitySet,
 ) -> Result<Option<AudibleCommand>, String> {
     match cmd {
         DeclaredCommand::None => Ok(None),
-        DeclaredCommand::SetFlag { key, flag } => Ok(Some(AudibleCommand::SetFlag {
-            key: key.clone(),
-            value: *flag,
-        })),
-        DeclaredCommand::SetVar { key, value } => Ok(Some(AudibleCommand::SetVar {
-            key: key.clone(),
-            value: *value,
-        })),
+        DeclaredCommand::SetFlag { key, flag } => {
+            let out = AudibleCommand::SetFlag {
+                key: key.clone(),
+                value: *flag,
+            };
+            validate_static_state_key(owner, granted, key, &out)?;
+            Ok(Some(out))
+        }
+        DeclaredCommand::SetVar { key, value } => {
+            let out = AudibleCommand::SetVar {
+                key: key.clone(),
+                value: *value,
+            };
+            validate_static_state_key(owner, granted, key, &out)?;
+            Ok(Some(out))
+        }
         DeclaredCommand::EmitBanner {
             title,
             detail,
@@ -116,9 +149,10 @@ pub(super) fn hook_event_args(event: &MatchEvent) -> Vec<Val> {
 
 pub(super) fn lower_declared_hook(
     decl: &DeclaredHook,
+    granted: &CapabilitySet,
     diagnostics: SharedRuleDiagnostics,
 ) -> Result<AudibleHookHandler, String> {
-    let command = lower_declared_command(&decl.command)?;
+    let command = lower_declared_command(&decl.command, &decl.pack, granted)?;
     let when = decl.when.clone();
     let is_register = decl.phase == "register";
     let hook_id = decl.id.clone();

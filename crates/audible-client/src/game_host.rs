@@ -508,7 +508,12 @@ pub fn install_game_client(app: &mut App, state: GameHostState) {
             )
                 .chain(),
         )
-        .add_systems(Last, flush_on_app_exit);
+        .add_systems(
+            Last,
+            flush_on_app_exit
+                .in_set(bevy::app::OnAppExitSystems)
+                .after(bevy::window::ExitSystems),
+        );
     if app.is_plugin_added::<bevy::audio::AudioPlugin>() {
         app.add_plugins(audio::plugin);
     }
