@@ -1,12 +1,13 @@
 //! Kickoff, scrimmage formations, play calling, pass routes, and snap logic.
 
-use super::physics::{dist2d, next_rng, rating_to_speed, steer_toward};
+use super::physics::{dist2d, next_rng, steer_toward};
 use super::{
     ActorRole, BallState, FIELD_LEN_YDS, FIELD_WID_YDS, FieldActor, LEFT_GOAL_X, MatchPhase,
     MatchState, PostBannerAction, RIGHT_GOAL_X, TeamSide,
 };
 use crate::audio::{AudioEvent, MusicTrack, SfxCue};
 use crate::pad::Pad;
+use crate::rules::{CpuPlayChoice, MatchEvent};
 
 impl MatchState {
     pub(super) fn start_kickoff_meter(
@@ -63,7 +64,7 @@ impl MatchState {
                 y: ay,
                 vx: 0.0,
                 vy: 0.0,
-                max_speed: rating_to_speed(p.max_speed),
+                max_speed: self.rules.rating_to_speed(p.max_speed),
                 power: p.rushing_power,
                 hit_power: p.hitting_power,
                 skill: p.ball_control,
@@ -92,7 +93,7 @@ impl MatchState {
                 y,
                 vx: 0.0,
                 vy: 0.0,
-                max_speed: rating_to_speed(p.max_speed) * 0.96,
+                max_speed: self.rules.rating_to_speed(p.max_speed) * 0.96,
                 power: p.rushing_power,
                 hit_power: p.hitting_power,
                 skill: p.quickness,
@@ -402,14 +403,26 @@ impl MatchState {
             TeamSide::Away => RIGHT_GOAL_X - self.los_x,
             TeamSide::Home => self.los_x - LEFT_GOAL_X,
         };
+        let pass_bias = self.team(offense).offense_style.pass_bias_pct();
+        let yards_to_go = (self.first_down_x - self.los_x).abs();
+        match self.rules.cpu_offense_choice(
+            self.down,
+            yards_to_go.round() as i32,
+            dist_to_goal.round() as i32,
+            pass_bias,
+        ) {
+            CpuPlayChoice::FieldGoal => return 9,
+            CpuPlayChoice::Punt => return 8,
+            CpuPlayChoice::Pass => return 4 + (next_rng(&mut self.rng) % 4) as u8,
+            CpuPlayChoice::Run => return (next_rng(&mut self.rng) % 4) as u8,
+            CpuPlayChoice::Default => {}
+        }
         if self.down == 4 {
             if dist_to_goal <= 36.0 {
                 return 9; // Field goal
             }
             return 8; // Punt
         }
-        let pass_bias = self.team(offense).offense_style.pass_bias_pct();
-        let yards_to_go = (self.first_down_x - self.los_x).abs();
         let pass_chance = if self.down == 3 && yards_to_go > 5.0 {
             80
         } else {
@@ -457,7 +470,17 @@ impl MatchState {
         }
         let play_slot = cursor % 8;
         let play_guessed = play_slot == defense_call;
+        let yards_to_go = ((self.first_down_x - self.los_x) * offense.dir())
+            .round()
+            .max(1.0) as i32;
         self.spawn_scrimmage_formation(offense, play_slot);
+        self.events.push(MatchEvent::PlayStart {
+            offense,
+            down: self.down,
+            yards_to_go,
+            play_slot,
+            play_guessed,
+        });
         audio.push(AudioEvent::PlayMusic(MusicTrack::OnField));
         self.phase = MatchPhase::PreSnap {
             offense,
@@ -500,7 +523,7 @@ impl MatchState {
                 y: (mid_y + dy).clamp(3.0, FIELD_WID_YDS - 3.0),
                 vx: 0.0,
                 vy: 0.0,
-                max_speed: rating_to_speed(p.max_speed),
+                max_speed: self.rules.rating_to_speed(p.max_speed),
                 power: p.rushing_power,
                 hit_power: p.hitting_power,
                 skill: match role {
@@ -540,7 +563,7 @@ impl MatchState {
                 y: (mid_y + dy).clamp(3.0, FIELD_WID_YDS - 3.0),
                 vx: 0.0,
                 vy: 0.0,
-                max_speed: rating_to_speed(p.max_speed),
+                max_speed: self.rules.rating_to_speed(p.max_speed),
                 power: p.rushing_power,
                 hit_power: p.hitting_power,
                 skill: p.pass_interceptions,
@@ -580,6 +603,12 @@ impl MatchState {
         let play = self.play_for(offense, play_slot);
         let is_pass = play.is_pass;
         let run_carrier = usize::from(play.run_carrier_actor).min(5);
+        self.events.push(MatchEvent::Snap {
+            offense,
+            play_slot,
+            is_pass,
+            play_guessed,
+        });
         audio.push(AudioEvent::PlaySfx(SfxCue::Hike));
         if !is_pass {
             // Hand off directly to the play's designated ball carrier.
@@ -849,7 +878,7 @@ impl MatchState {
 
         if best_def.1 < 2.2 && best_def.1 + 0.5 < best_off.1 {
             let int_roll = (next_rng(&mut self.rng) % 100) as u8;
-            if int_roll < (25 + def_int / 3).min(68) {
+            if int_roll < self.rules.interception_chance(def_int) {
                 // INTERCEPTION!
                 self.stats_mut(offense).turnovers += 1;
                 let new_off = offense.other();
@@ -858,6 +887,14 @@ impl MatchState {
                 self.los_x = bx.clamp(LEFT_GOAL_X + 5.0, RIGHT_GOAL_X - 5.0);
                 self.first_down_x =
                     (self.los_x + new_off.dir() * 10.0).clamp(LEFT_GOAL_X, RIGHT_GOAL_X);
+                self.events.push(MatchEvent::PlayEnd {
+                    offense,
+                    gain: 0,
+                    first_down: false,
+                    turnover: true,
+                    incomplete: false,
+                    sack: false,
+                });
                 audio.push(AudioEvent::PlaySfx(SfxCue::Whistle));
                 audio.push(AudioEvent::PlayMusic(MusicTrack::Turnover));
                 self.enter_banner(
@@ -871,7 +908,7 @@ impl MatchState {
             }
         }
 
-        let catch_chance = ((u16::from(qb_acc) + u16::from(rec_skill)) / 2 + 24).min(94) as u8;
+        let catch_chance = self.rules.catch_chance(qb_acc, rec_skill);
         let roll = (next_rng(&mut self.rng) % 100) as u8;
         if best_off.1 <= 4.2 && roll < catch_chance {
             self.ball.carrier = Some(best_off.0);

@@ -6,9 +6,11 @@
 
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use audible_core::{
-    AudioEvent, FrameBuffer, GameSession, LeagueData, NES_HEIGHT, NES_WIDTH, StartupCondition,
+    AudioEvent, FrameBuffer, GameSession, LeagueData, MatchRules, NES_HEIGHT, NES_WIDTH,
+    StartupCondition, VanillaRules,
 };
 use audible_schema::{AspectMode, AudibleSettings, ScalingFilter};
 use bevy::camera::visibility::RenderLayers;
@@ -30,6 +32,7 @@ use crate::league_load::{
     LoadedLeague, audible_reserved_roots, discover_default_catalog, invalid_installed_root_error,
     load_catalog_plan, open_explicit_pack_catalog,
 };
+use crate::mod_runtime::AudibleModRuntime;
 
 /// Pixel font metadata for Audible's desktop shell overlays.
 const PIXEL_FONT_META: PixelFontMeta<'static> = PixelFontMeta {
@@ -130,6 +133,7 @@ pub struct GameHostState {
     save_plan: Option<SavePlan>,
     stack_fingerprint: Option<StackFingerprint>,
     stack_fingerprint_error: Option<String>,
+    mod_runtime: AudibleModRuntime,
     settings_store: Store<AudibleSettings>,
     frame_dirty: bool,
     show_help: bool,
@@ -155,10 +159,12 @@ impl GameHostState {
     ) -> Self {
         Self::with_pack_metadata(
             league,
+            Arc::new(VanillaRules),
             None,
             None,
             None,
             None,
+            AudibleModRuntime::empty(),
             condition,
             settings_store,
             max_frames,
@@ -166,8 +172,9 @@ impl GameHostState {
     }
 
     /// Creates a live host state directly from a [`LoadedLeague`], retaining
-    /// its precomputed save isolation [`SavePlan`] and deterministic
-    /// [`StackFingerprint`] (or explicit fingerprint error).
+    /// its precomputed save isolation [`SavePlan`], deterministic
+    /// [`StackFingerprint`] (or explicit fingerprint error), compiled `kit-expr`
+    /// gameplay rules, and `kit-runtime` / `kit-script` mod runtime.
     #[must_use]
     pub fn from_loaded(
         loaded: LoadedLeague,
@@ -175,6 +182,12 @@ impl GameHostState {
         settings_store: Store<AudibleSettings>,
         max_frames: Option<NonZeroU64>,
     ) -> Self {
+        let rules = loaded.match_rules();
+        let mod_runtime = AudibleModRuntime::from_content(&loaded.content, loaded.pack_grants)
+            .unwrap_or_else(|err| {
+                warn!("mod runtime order graph unavailable: {err}");
+                AudibleModRuntime::empty()
+            });
         let (stack_fingerprint, stack_fingerprint_error) = match loaded.stack_fingerprint {
             Ok(fp) => (Some(fp), None),
             Err(err) => {
@@ -184,10 +197,12 @@ impl GameHostState {
         };
         Self::with_pack_metadata(
             loaded.league,
+            rules,
             Some(loaded.content),
             Some(loaded.save_plan),
             stack_fingerprint,
             stack_fingerprint_error,
+            mod_runtime,
             condition,
             settings_store,
             max_frames,
@@ -197,15 +212,17 @@ impl GameHostState {
     #[allow(clippy::too_many_arguments)]
     fn with_pack_metadata(
         league: LeagueData,
+        rules: Arc<dyn MatchRules>,
         content: Option<Content>,
         save_plan: Option<SavePlan>,
         stack_fingerprint: Option<StackFingerprint>,
         stack_fingerprint_error: Option<String>,
+        mod_runtime: AudibleModRuntime,
         condition: StartupCondition,
         settings_store: Store<AudibleSettings>,
         max_frames: Option<NonZeroU64>,
     ) -> Self {
-        let session = GameSession::new(league, condition);
+        let session = GameSession::with_rules(league, condition, rules);
         let mut framebuffer = FrameBuffer::new();
         session.render(&mut framebuffer);
         // Drain any initial boot-only state cleanly without losing startup cues.
@@ -218,6 +235,7 @@ impl GameHostState {
             save_plan,
             stack_fingerprint,
             stack_fingerprint_error,
+            mod_runtime,
             settings_store,
             frame_dirty: true,
             show_help: false,
@@ -228,6 +246,17 @@ impl GameHostState {
             max_frames,
             exit_sent: false,
         }
+    }
+
+    /// Returns the live [`AudibleModRuntime`].
+    #[must_use]
+    pub const fn mod_runtime(&self) -> &AudibleModRuntime {
+        &self.mod_runtime
+    }
+
+    /// Returns mutable access to the live [`AudibleModRuntime`].
+    pub fn mod_runtime_mut(&mut self) -> &mut AudibleModRuntime {
+        &mut self.mod_runtime
     }
 
     /// Returns the live [`GameSession`].
@@ -478,9 +507,11 @@ pub fn step_game_session(keys: Res<ButtonInput<KeyCode>>, mut host: ResMut<GameH
         return;
     }
     let pad = host.bindings.sample_pad(&keys);
-    host.session.step(pad);
-    host.fixed_steps = host.fixed_steps.wrapping_add(1);
-    host.frame_dirty = true;
+    let host_ref = &mut *host;
+    host_ref.session.step(pad);
+    host_ref.mod_runtime.on_tick(&mut host_ref.session);
+    host_ref.fixed_steps = host_ref.fixed_steps.wrapping_add(1);
+    host_ref.frame_dirty = true;
 }
 
 fn handle_shell_shortcuts(

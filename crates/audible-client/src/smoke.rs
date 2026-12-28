@@ -123,7 +123,9 @@ pub fn run_pack_smoke_with_dump(
             ));
         }
     }
-    let mut session = GameSession::new(loaded.league, StartupCondition::ValidExisting);
+    let rules = loaded.match_rules();
+    let mut session =
+        GameSession::with_rules(loaded.league, StartupCondition::ValidExisting, rules);
     let mut apu = LiveRp2a03Session::new();
     let mut fb = FrameBuffer::new();
     let mut audio_events = 0usize;

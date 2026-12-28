@@ -29,6 +29,10 @@ pub const TEAMS_TABLE: &str = "teams";
 pub const OFFENSE_SCRIPTS: &str = "offense_scripts";
 /// Named table of defensive reaction scripts.
 pub const DEFENSE_SCRIPTS: &str = "defense_scripts";
+/// Open-family document spec name for optional `kit-expr` gameplay rules.
+pub const RULES_DOC: &str = "rules";
+/// Pack directory holding optional `kit-expr` gameplay rule files (`rules/*.json`).
+pub const RULES_DIR: &str = "rules";
 
 /// Longest first or last name field (the joint limit is a rule).
 pub const NAME_MAX_CHARS: u32 = 16;
@@ -291,6 +295,53 @@ fn doc(root: Ty) -> DocSpec {
     }
 }
 
+fn rules_doc() -> Ty {
+    let expr_str = || Ty::Str {
+        max_chars: 16_384,
+        charset: None,
+    };
+    let formula_row = strukt(vec![("expr", req(expr_str()))]);
+    let formulas = Ty::Table(Box::new(TableSpec {
+        name: None,
+        key: KeyTy::str(64),
+        encoding: Encoding::MapObject,
+        rows: Rows::Uniform(formula_row),
+        add: true,
+        delete: true,
+        min_rows: 0,
+        max_rows: Some(64),
+    }));
+    let rule_entry = strukt(vec![
+        (
+            "id",
+            FieldDef::opt(Ty::Str {
+                max_chars: 64,
+                charset: None,
+            }),
+        ),
+        ("priority", req(int(-10_000, 10_000))),
+        ("when", FieldDef::opt(expr_str())),
+        ("value", req(expr_str())),
+    ]);
+    let rule_tables = Ty::Table(Box::new(TableSpec {
+        name: None,
+        key: KeyTy::str(64),
+        encoding: Encoding::MapObject,
+        rows: Rows::Uniform(Ty::List {
+            item: Box::new(rule_entry),
+            max_items: 64,
+        }),
+        add: true,
+        delete: true,
+        min_rows: 0,
+        max_rows: Some(16),
+    }));
+    strukt(vec![
+        ("formulas", FieldDef::opt(formulas)),
+        ("rule_tables", FieldDef::opt(rule_tables)),
+    ])
+}
+
 /// The type model of every document.
 #[must_use]
 pub fn pack_spec() -> PackSpec {
@@ -336,11 +387,13 @@ pub fn pack_spec() -> PackSpec {
         (model::SCHEDULE, schedule),
         (model::SEASON, season),
     ];
+    let mut doc_map: BTreeMap<String, DocSpec> = docs
+        .into_iter()
+        .map(|(file, root)| (model::doc_name(file).to_owned(), doc(root)))
+        .collect();
+    doc_map.insert(RULES_DOC.to_owned(), doc(rules_doc()));
     PackSpec {
-        docs: docs
-            .into_iter()
-            .map(|(file, root)| (model::doc_name(file).to_owned(), doc(root)))
-            .collect::<BTreeMap<_, _>>(),
+        docs: doc_map,
         // A jersey byte precedes the two concatenated names. Both fields
         // are required, so charge it once even when the first is empty.
         budgets: vec![Budget {
@@ -367,6 +420,8 @@ pub fn content_spec() -> ContentSpec {
         .fold(ContentSpec::builder(pack_spec()), |b, file| {
             b.file(model::doc_name(file), file)
         })
+        .each_file(RULES_DOC, RULES_DIR, "json")
+        .open_family(RULES_DOC)
         .build()
         .expect("the Audible content spec is valid")
 }
@@ -378,12 +433,13 @@ mod tests {
     #[test]
     fn the_content_spec_builds() {
         let spec = content_spec();
-        assert_eq!(spec.docs().len(), model::FILES.len());
+        assert_eq!(spec.docs().len(), model::FILES.len() + 1);
         assert!(
             spec.docs()
                 .values()
                 .all(|doc| doc.load == kit_pack::Load::Eager)
         );
+        assert!(spec.is_open(RULES_DOC));
     }
 
     #[test]

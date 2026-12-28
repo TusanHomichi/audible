@@ -9,10 +9,13 @@
 //! Away offense drives left-to-right (`+x`, scoring at `x >= 110.0`); Home
 //! offense drives right-to-left (`-x`, scoring at `x <= 10.0`).
 
+use std::sync::Arc;
+
 use self::physics::next_rng;
 use crate::audio::{AudioEvent, MusicTrack, SfxCue};
 use crate::league::{KitPalette, LeagueData, PlayMenuEntry, TeamData};
 use crate::pad::Pad;
+use crate::rules::{MatchEvent, MatchRules, VanillaRules};
 mod physics;
 mod play;
 mod render;
@@ -443,10 +446,15 @@ pub struct MatchState {
     prev_pad_p2: Pad,
     /// Monotonic match frame counter.
     frame: u64,
+    /// Deterministic gameplay formula and rule-table seam (defaults to [`VanillaRules`]).
+    rules: Arc<dyn MatchRules>,
+    /// Match lifecycle events emitted since the last drain.
+    events: Vec<MatchEvent>,
 }
 
 impl MatchState {
-    /// Creates a new football match from `league` between `away` and `home`.
+    /// Creates a new football match from `league` between `away` and `home`
+    /// using [`VanillaRules`].
     #[must_use]
     pub fn new(
         league: &LeagueData,
@@ -454,6 +462,20 @@ impl MatchState {
         home: TeamData,
         control: ControlMode,
         seed: u64,
+    ) -> Self {
+        Self::with_rules(league, away, home, control, seed, Arc::new(VanillaRules))
+    }
+
+    /// Creates a new football match with a custom deterministic [`MatchRules`]
+    /// implementation (for example compiled `kit-expr` pack overrides).
+    #[must_use]
+    pub fn with_rules(
+        league: &LeagueData,
+        away: TeamData,
+        home: TeamData,
+        control: ControlMode,
+        seed: u64,
+        rules: Arc<dyn MatchRules>,
     ) -> Self {
         let away_id = usize::from(away.id);
         let home_id = usize::from(home.id);
@@ -506,9 +528,44 @@ impl MatchState {
             prev_pad: Pad::EMPTY,
             prev_pad_p2: Pad::EMPTY,
             frame: 0,
+            rules,
+            events: Vec::new(),
         };
         m.spawn_kickoff_formation(first_kicker);
         m
+    }
+
+    /// Drains all deterministic [`MatchEvent`]s emitted since the last drain.
+    pub fn drain_match_events(&mut self) -> Vec<MatchEvent> {
+        core::mem::take(&mut self.events)
+    }
+
+    /// Awards host/mod-granted bonus points to `side` in the current quarter.
+    pub fn award_bonus_points(&mut self, side: TeamSide, points: u16) {
+        if points == 0 {
+            return;
+        }
+        let q = usize::from(self.quarter.saturating_sub(1)).min(4);
+        let stats = self.stats_mut(side);
+        stats.score = stats.score.saturating_add(points);
+        stats.quarter_points[q] = stats.quarter_points[q].saturating_add(points);
+    }
+
+    /// Displays a transient mod banner returning to the play-call phase when
+    /// currently between plays (`PlayCall` or `Banner`).
+    pub fn show_mod_banner(&mut self, title: &str, detail: &str, ticks: u16) -> bool {
+        let next = match &self.phase {
+            MatchPhase::PlayCall { .. } => PostBannerAction::PlayCall,
+            MatchPhase::Banner { next, .. } => *next,
+            _ => return false,
+        };
+        self.phase = MatchPhase::Banner {
+            title: title.to_owned(),
+            detail: detail.to_owned(),
+            timer: ticks.max(1),
+            next,
+        };
+        true
     }
 
     /// Returns whether the match has reached [`MatchPhase::FinalScore`].

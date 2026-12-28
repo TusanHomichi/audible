@@ -2,11 +2,14 @@
 //! [`crate::StartMachine`] startup sequence with Preseason, Season, All-Star,
 //! Team Data, and live on-field football gameplay.
 
+use std::sync::Arc;
+
 use crate::audio::{AudioEvent, MusicTrack, SfxCue};
-use crate::field::{ControlMode, MatchState};
+use crate::field::{ControlMode, MatchState, TeamSide};
 use crate::league::{LeagueData, ROSTER_SLOTS};
 use crate::pad::Pad;
 mod render;
+use crate::rules::{MatchEvent, MatchRules, VanillaRules};
 use crate::start::{StartEvent, StartMachine, StartStage, StartupCondition};
 
 pub(super) const MAIN_MENU_LABELS: [&str; 4] =
@@ -86,9 +89,11 @@ pub struct SeasonReturn {
 #[derive(Debug, Clone)]
 pub struct GameSession {
     league: LeagueData,
+    rules: Arc<dyn MatchRules>,
     startup: StartMachine,
     screen: GameScreen,
     audio_queue: Vec<AudioEvent>,
+    match_events: Vec<MatchEvent>,
     prev_pad: Pad,
     frame: u64,
     rng: u64,
@@ -96,14 +101,28 @@ pub struct GameSession {
 }
 
 impl GameSession {
-    /// Creates a new game session starting at verified power-on for `condition`.
+    /// Creates a new game session starting at verified power-on for `condition`
+    /// using [`VanillaRules`].
     #[must_use]
     pub fn new(league: LeagueData, condition: StartupCondition) -> Self {
+        Self::with_rules(league, condition, Arc::new(VanillaRules))
+    }
+
+    /// Creates a new game session with a custom deterministic [`MatchRules`]
+    /// implementation (for example compiled `kit-expr` pack overrides).
+    #[must_use]
+    pub fn with_rules(
+        league: LeagueData,
+        condition: StartupCondition,
+        rules: Arc<dyn MatchRules>,
+    ) -> Self {
         Self {
             league,
+            rules,
             startup: StartMachine::new(condition),
             screen: GameScreen::Startup,
             audio_queue: Vec::new(),
+            match_events: Vec::new(),
             prev_pad: Pad::EMPTY,
             frame: 0,
             rng: 0x0026_A0D1_B1E5_0001,
@@ -115,6 +134,12 @@ impl GameSession {
     #[must_use]
     pub const fn league(&self) -> &LeagueData {
         &self.league
+    }
+
+    /// Returns the active [`MatchRules`] seam.
+    #[must_use]
+    pub fn rules(&self) -> &Arc<dyn MatchRules> {
+        &self.rules
     }
 
     /// Returns the underlying verified [`StartMachine`].
@@ -138,6 +163,45 @@ impl GameSession {
     /// Drains all queued [`AudioEvent`]s emitted since the last call.
     pub fn drain_audio_events(&mut self) -> Vec<AudioEvent> {
         core::mem::take(&mut self.audio_queue)
+    }
+
+    /// Drains all deterministic [`MatchEvent`]s emitted since the last call.
+    pub fn drain_match_events(&mut self) -> Vec<MatchEvent> {
+        core::mem::take(&mut self.match_events)
+    }
+
+    /// Queues an audio event from a host or mod command.
+    pub fn push_audio_event(&mut self, event: AudioEvent) {
+        if let AudioEvent::PlayMusic(track) = event {
+            self.active_music = Some(track);
+        }
+        self.audio_queue.push(event);
+    }
+
+    /// Returns `(away_score, home_score)` if a match is currently active.
+    #[must_use]
+    pub fn match_scores(&self) -> Option<(u16, u16)> {
+        match &self.screen {
+            GameScreen::Match { state, .. } => Some(state.scores()),
+            _ => None,
+        }
+    }
+
+    /// Awards host/mod-granted bonus points to `side` during an active match.
+    pub fn award_bonus_points(&mut self, side: TeamSide, points: u16) -> bool {
+        let GameScreen::Match { state, .. } = &mut self.screen else {
+            return false;
+        };
+        state.award_bonus_points(side, points);
+        true
+    }
+
+    /// Displays a transient mod banner during an active match when between plays.
+    pub fn show_mod_banner(&mut self, title: &str, detail: &str, ticks: u16) -> bool {
+        let GameScreen::Match { state, .. } = &mut self.screen else {
+            return false;
+        };
+        state.show_mod_banner(title, detail, ticks)
     }
 
     fn emit_music(&mut self, track: MusicTrack) {
@@ -242,12 +306,13 @@ impl GameSession {
                 // All-Star: Conference 0 All-Stars vs Conference 1 All-Stars
                 let away = self.league.build_all_star_team(0);
                 let home = self.league.build_all_star_team(1);
-                let match_state = MatchState::new(
+                let match_state = MatchState::with_rules(
                     &self.league,
                     away,
                     home,
                     ControlMode::PlayerAway,
                     self.frame ^ 0x5042_0001,
+                    Arc::clone(&self.rules),
                 );
                 self.active_music = None;
                 self.screen = GameScreen::Match {
@@ -364,8 +429,14 @@ impl GameSession {
             self.emit_sfx(SfxCue::Confirm);
             let away = self.league.teams[away_idx].clone();
             let home = self.league.teams[home_idx].clone();
-            let match_state =
-                MatchState::new(&self.league, away, home, control, self.frame ^ 0xABCD_1234);
+            let match_state = MatchState::with_rules(
+                &self.league,
+                away,
+                home,
+                control,
+                self.frame ^ 0xABCD_1234,
+                Arc::clone(&self.rules),
+            );
             self.active_music = None;
             self.screen = GameScreen::Match {
                 state: Box::new(match_state),
@@ -436,12 +507,13 @@ impl GameSession {
             let pairing = self.league.schedule[week][game_cursor];
             let away = self.league.teams[usize::from(pairing.away)].clone();
             let home = self.league.teams[usize::from(pairing.home)].clone();
-            let match_state = MatchState::new(
+            let match_state = MatchState::with_rules(
                 &self.league,
                 away,
                 home,
                 ControlMode::PlayerAway,
                 self.frame ^ ((week as u64) << 16) ^ (game_cursor as u64),
+                Arc::clone(&self.rules),
             );
             self.emit_sfx(SfxCue::Confirm);
             self.active_music = None;
@@ -514,6 +586,7 @@ impl GameSession {
                     }
                     self.audio_queue.push(ev);
                 }
+                self.match_events.extend(state.drain_match_events());
             }
         }
 

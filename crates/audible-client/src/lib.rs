@@ -29,6 +29,7 @@ use kit_oracle::backend::{EmulatorBackend, Identity};
 pub mod audio;
 pub mod game_host;
 pub mod league_load;
+pub mod mod_runtime;
 pub mod probe;
 pub mod scenario;
 pub mod smoke;
