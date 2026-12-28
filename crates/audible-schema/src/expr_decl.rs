@@ -2,8 +2,6 @@
 //! `rules/*.json` and validated at mount time.
 
 use std::collections::BTreeMap;
-use std::io::Read;
-use std::path::Path;
 use std::sync::Arc;
 
 use crate::finding::Finding as SchemaFinding;
@@ -12,7 +10,7 @@ use kit_diag::JsonPointer;
 use kit_expr::{CompileLimits, HostRegistry, Program, Signature, ValTy, compile};
 use kit_pack::error::Seg;
 use kit_pack::key::Key;
-use kit_pack::loader::{AssetFile, Content, Finding as PackFinding};
+use kit_pack::loader::{Content, Finding as PackFinding};
 use kit_pack::manifest::{PackId, PackKind};
 use kit_pack::node::Node;
 use kit_pack::source::RelPath;
@@ -513,62 +511,12 @@ pub(crate) fn canonical_wasm_claim_bytes(
         .expect("serializing WASM claim tuple is infallible")
 }
 
-/// Reads an asset bounded by `max_bytes`, checking on-disk metadata and reading
-/// at most `max_bytes + 1` bytes via descriptor-relative
-/// `kit_io::open_regular_under_root` when backed by a pack directory on disk so
-/// symlinks, special files, and oversized files are rejected before allocating
-/// an unbounded buffer.
-pub(crate) fn read_bounded_asset(
-    asset: &AssetFile<'_>,
-    pack_root: Option<&Path>,
-    max_bytes: usize,
-) -> Result<Vec<u8>, String> {
-    if let Some(root) = pack_root
-        && root.is_dir()
-    {
-        let segments: Vec<&str> = asset.file.segments().collect();
-        let file = kit_io::open_regular_under_root(root, &segments)
-            .map_err(|err| format!("{}/{}: {err}", root.display(), asset.file))?;
-        if let Ok(meta) = file.metadata()
-            && meta.len() > max_bytes as u64
-        {
-            return Err(format!(
-                "{} ({} bytes) exceeds maximum of {max_bytes} bytes",
-                asset.file,
-                meta.len()
-            ));
-        }
-        let cap = (max_bytes as u64).saturating_add(1);
-        let mut buf = Vec::new();
-        file.take(cap)
-            .read_to_end(&mut buf)
-            .map_err(|err| format!("{}/{}: {err}", root.display(), asset.file))?;
-        if buf.len() > max_bytes {
-            return Err(format!(
-                "{} exceeds maximum of {max_bytes} bytes",
-                asset.file
-            ));
-        }
-        return Ok(buf);
-    }
-
-    let bytes = asset.read().map_err(|err| err.to_string())?;
-    if bytes.len() > max_bytes {
-        return Err(format!(
-            "{} ({} bytes) exceeds maximum of {max_bytes} bytes",
-            asset.file,
-            bytes.len()
-        ));
-    }
-    Ok(bytes)
-}
-
 /// Validates and loads the `.wasm` module referenced by a winning
 /// `wasm_providers/<slot>` declaration, enforcing non-Base root policy,
-/// strict owner-asset binding, bounded reads, and binary WASM magic header.
+/// strict owner-asset binding, bounded reads (via [`crate::mount::BoundedPackSource`]),
+/// and binary WASM magic header.
 pub(crate) fn load_declared_wasm_provider(
     content: &Content,
-    pack_roots: &[Option<std::path::PathBuf>],
     layer: usize,
     pack: &PackId,
     slot: &str,
@@ -614,14 +562,35 @@ pub(crate) fn load_declared_wasm_provider(
             ),
         )]);
     }
-    let pack_root = pack_roots.get(asset.layer).and_then(Option::as_deref);
-    let bytes = read_bounded_asset(&asset, pack_root, MAX_WASM_MODULE_BYTES).map_err(|err| {
+    let bytes = asset.read().map_err(|err| {
+        let message = if matches!(
+            err.kind,
+            kit_pack::source::SourceErrorKind::Io(std::io::ErrorKind::FileTooLarge)
+        ) {
+            format!(
+                "WASM module `{}` exceeds maximum WASM size of {MAX_WASM_MODULE_BYTES} bytes ({err})",
+                spec.module_path
+            )
+        } else {
+            format!("failed to read WASM module `{}`: {err}", spec.module_path)
+        };
         vec![SchemaFinding::new(
             RULES_DIR,
             JsonPointer::from_tokens(["wasm_providers", slot, "module"]),
-            format!("failed to read WASM module `{}`: {err}", spec.module_path),
+            message,
         )]
     })?;
+    if bytes.len() > MAX_WASM_MODULE_BYTES {
+        return Err(vec![SchemaFinding::new(
+            RULES_DIR,
+            JsonPointer::from_tokens(["wasm_providers", slot, "module"]),
+            format!(
+                "WASM module `{}` ({} bytes) exceeds maximum of {MAX_WASM_MODULE_BYTES} bytes",
+                spec.module_path,
+                bytes.len()
+            ),
+        )]);
+    }
     if bytes.len() < 4 || &bytes[..4] != b"\0asm" {
         return Err(vec![SchemaFinding::new(
             RULES_DIR,

@@ -4,7 +4,6 @@
 //! by default), rendering `F1`/`F2` overlays with `kit-bevy-shell`'s pixel font,
 //! and persisting settings through `kit-settings`.
 
-use std::collections::BTreeMap;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,6 +17,7 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{ClearColorConfig, Viewport};
 use bevy::prelude::*;
 use bevy::render::view::{DebandDither, Msaa, Tonemapping};
+use bevy::sprite_render::Material2dPlugin;
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 use kit_bevy_host::{DEFAULT_FIXED_HZ, PixelDisplaySpec, Rgb24Surface, spawn_pixel_display};
 use kit_bevy_shell::presentation::{ShaderOverrides, ThemePalette};
@@ -36,9 +36,10 @@ use crate::league_load::{
     load_catalog_plan, open_explicit_pack_catalog,
 };
 use crate::mod_runtime::{AudibleModRuntime, PackMatchRules};
+pub use crate::presentation::ActivePresentationShaders;
 use crate::presentation::{
-    SHADER_SLOT_FIELD_OVERLAY, SHADER_SLOT_POST_BROADCAST, build_shader_overrides,
-    build_theme_palette, default_shader_overrides, resolve_audio_cue,
+    BroadcastShaderMaterial, FieldOverlayShaderMaterial, build_shader_overrides,
+    build_theme_palette, default_shader_overrides, resolve_audio_cue, setup_presentation_shaders,
 };
 
 /// Pixel font metadata for Audible's desktop shell overlays.
@@ -248,8 +249,7 @@ impl GameHostState {
                     .collect::<Vec<_>>()
                     .join("\n")
             })?;
-        let (shader_overrides, shader_warnings) =
-            build_shader_overrides(&loaded.content, &loaded.pack_paths);
+        let (shader_overrides, shader_warnings) = build_shader_overrides(&loaded.content);
         for msg in shader_warnings {
             warn!("{msg}");
             mod_runtime.push_warning(msg);
@@ -437,6 +437,11 @@ impl GameHostState {
         self.session.drain_audio_events()
     }
 
+    /// Queues an [`AudioEvent`] onto the live session's audio queue.
+    pub fn push_audio_event(&mut self, event: AudioEvent) {
+        self.session.push_audio_event(event);
+    }
+
     /// Returns the latest rendered `256 x 240` packed RGB24 pixels.
     #[must_use]
     pub fn rgb24(&self) -> &[u8] {
@@ -458,14 +463,6 @@ impl GameHostState {
 pub struct NesDisplaySurface {
     /// Nearest-filtered `Rgba8UnormSrgb` image asset.
     pub image: Handle<Image>,
-}
-
-/// Active Bevy [`Shader`] asset handles populated from validated
-/// [`ShaderOverrides`] slots (`post.broadcast`, `field.overlay`).
-#[derive(Resource, Debug, Clone, Default)]
-pub struct ActivePresentationShaders {
-    /// Registered `Shader` handles keyed by slot identifier.
-    pub handles: BTreeMap<String, Handle<Shader>>,
 }
 
 #[derive(Component)]
@@ -575,7 +572,7 @@ pub fn install_game_client(app: &mut App, state: GameHostState) {
             (
                 setup_nes_display,
                 setup_shell_overlay,
-                setup_presentation_shaders,
+                setup_presentation_shaders.after(setup_nes_display),
             ),
         )
         .add_systems(FixedUpdate, step_game_session)
@@ -596,6 +593,12 @@ pub fn install_game_client(app: &mut App, state: GameHostState) {
                 .in_set(bevy::app::OnAppExitSystems)
                 .after(bevy::window::ExitSystems),
         );
+    if app.is_plugin_added::<bevy::render::RenderPlugin>() {
+        app.add_plugins((
+            Material2dPlugin::<BroadcastShaderMaterial>::default(),
+            Material2dPlugin::<FieldOverlayShaderMaterial>::default(),
+        ));
+    }
     if app.is_plugin_added::<bevy::audio::AudioPlugin>() {
         app.add_plugins(audio::plugin);
     }
@@ -622,26 +625,6 @@ fn setup_nes_display(
     commands.entity(entities.camera).insert(NesCamera);
     commands.insert_resource(surface);
     commands.insert_resource(NesDisplaySurface { image: handle });
-}
-
-fn setup_presentation_shaders(
-    mut commands: Commands,
-    overrides: Res<ShaderOverrides>,
-    shaders: Option<ResMut<Assets<Shader>>>,
-) {
-    let mut active = ActivePresentationShaders::default();
-    if let Some(mut shader_assets) = shaders {
-        for slot_id in [SHADER_SLOT_POST_BROADCAST, SHADER_SLOT_FIELD_OVERLAY] {
-            if let Some(resolved) = overrides.resolve(slot_id) {
-                let handle = shader_assets.add(Shader::from_wgsl(
-                    resolved.wgsl.to_owned(),
-                    format!("audible://shaders/{slot_id}.wgsl"),
-                ));
-                active.handles.insert(slot_id.to_owned(), handle);
-            }
-        }
-    }
-    commands.insert_resource(active);
 }
 
 fn setup_shell_overlay(

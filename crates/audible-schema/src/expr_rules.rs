@@ -20,7 +20,6 @@
 //!   `Err(EvalError)` so hosts can surface diagnostics cleanly.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
 
 use crate::expr_decl::{
     HOOK_ROW_FIELDS, RawHookSpec, RawScriptSpec, RawWasmProviderSpec, SCRIPT_ROW_FIELDS,
@@ -514,20 +513,6 @@ impl CompiledRules {
     /// semantic resource across distinct `rules/*.json` files or if compilation
     /// fails.
     pub fn compile_from_content(content: &Content) -> Result<Self, Vec<SchemaFinding>> {
-        Self::compile_from_content_with_roots(content, &[])
-    }
-
-    /// Like [`Self::compile_from_content`], supplying optional on-disk pack root
-    /// directories indexed by load-order layer so `.wasm` assets are size-bounded
-    /// before reading into memory.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::compile_from_content`].
-    pub fn compile_from_content_with_roots(
-        content: &Content,
-        pack_roots: &[Option<PathBuf>],
-    ) -> Result<Self, Vec<SchemaFinding>> {
         let mut doc_base_layers: BTreeMap<String, usize> = BTreeMap::new();
         let mut doc_layer_sources: BTreeMap<(String, usize), String> = BTreeMap::new();
         for (layer_idx, pack) in content.packs.iter().enumerate() {
@@ -749,7 +734,6 @@ impl CompiledRules {
                 ClaimPayload::WasmProvider(slot, spec) => {
                     declared_wasm.push(load_declared_wasm_provider(
                         content,
-                        pack_roots,
                         winner.layer,
                         &winner.pack,
                         slot,

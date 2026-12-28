@@ -11,7 +11,7 @@ use audible_audio::{
     ResolvedMusic, ResolvedSfx, StereoStream, decode_audio_bytes, live_rp2a03_stream, nsf_stream,
     output_filter_from_setting, silent_nes_stream,
 };
-use audible_core::{AudioEvent, MusicTrack, SfxCue};
+use audible_core::{AudioEvent, GameScreen, MusicTrack, SfxCue};
 use audible_schema::{AudioSettings, AudioSource};
 use bevy::audio::{
     AddAudioSource, AudioPlayer, AudioSink, AudioSinkPlayback, Decodable, PlaybackSettings, Volume,
@@ -58,6 +58,20 @@ struct ExternalMusicEntity;
 
 #[derive(Component)]
 struct ExternalSfxEntity;
+
+/// Hard upper bound on concurrently active looping external SFX playback
+/// entities so misbehaving or repeatedly triggered looping cues cannot grow
+/// unboundedly.
+pub const MAX_ACTIVE_LOOPING_SFX: usize = 8;
+
+/// Marker component attached to active looping external SFX playback entities.
+///
+/// Re-triggering the same [`SfxCue`] despawns its previous entity before
+/// spawning the replacement, exceeding [`MAX_ACTIVE_LOOPING_SFX`] evicts the
+/// oldest looping cue, and leaving [`GameScreen::Match`] or receiving
+/// [`AudioEvent::StopMusic`] despawns all active looping SFX entities.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActiveLoopingSfx(pub SfxCue);
 
 /// Per-entity cue gain multiplier & bus attached to spawned external audio
 /// entities so focus/settings volume updates preserve `volume_pct` (including
@@ -161,17 +175,43 @@ impl PendingChipControls {
     }
 }
 
+/// Runtime Bevy ECS state bridging [`GameHostState`]'s [`AudioEvent`]s to the
+/// live RP2A03 chip stream and external `.nsf`/`.ogg`/`.wav` audio entities.
 #[derive(Resource, Default)]
-struct AudioBridgeState {
+pub struct AudioBridgeState {
     chip_handle: Option<LiveRp2a03Handle>,
     pending: PendingChipControls,
     external_music_entity: Option<Entity>,
+    looping_sfx_entities: Vec<(SfxCue, Entity)>,
+    last_in_match: bool,
     last_settings: Option<AudioSettings>,
     last_muted: bool,
     warned_audio_errors: HashSet<String>,
 }
 
 impl AudioBridgeState {
+    fn despawn_all_looping_sfx(&mut self, commands: &mut Commands) {
+        for (_, ent) in self.looping_sfx_entities.drain(..) {
+            commands.entity(ent).despawn();
+        }
+    }
+
+    fn replace_looping_sfx(&mut self, commands: &mut Commands, cue: SfxCue, entity: Entity) {
+        if let Some(pos) = self
+            .looping_sfx_entities
+            .iter()
+            .position(|(c, _)| *c == cue)
+        {
+            let (_, prev) = self.looping_sfx_entities.remove(pos);
+            commands.entity(prev).despawn();
+        }
+        while self.looping_sfx_entities.len() >= MAX_ACTIVE_LOOPING_SFX {
+            let (_, oldest) = self.looping_sfx_entities.remove(0);
+            commands.entity(oldest).despawn();
+        }
+        self.looping_sfx_entities.push((cue, entity));
+    }
+
     fn warn_once(&mut self, warnings: Vec<String>) {
         for msg in warnings {
             if self.warned_audio_errors.insert(msg.clone()) {
@@ -378,8 +418,11 @@ pub fn resolve_sfx_with_cues(
     (sfx, CuePlaybackMeta::default_sfx(), warnings)
 }
 
+/// Synchronizes [`GameHostState`] audio settings, window focus mute state,
+/// and queued [`AudioEvent`]s into the live RP2A03 bridge and external audio
+/// playback entities (enforcing bounded looping SFX lifecycles).
 #[allow(clippy::too_many_arguments)]
-fn sync_audio_bridge(
+pub fn sync_audio_bridge(
     mut commands: Commands,
     mut host: ResMut<GameHostState>,
     mut bridge: ResMut<AudioBridgeState>,
@@ -389,6 +432,12 @@ fn sync_audio_bridge(
     mut ext_sinks: Query<(&mut AudioSink, &CuePlaybackGain)>,
 ) {
     bridge.flush_pending();
+
+    let in_match = matches!(host.session().screen(), GameScreen::Match { .. });
+    if bridge.last_in_match && !in_match {
+        bridge.despawn_all_looping_sfx(&mut commands);
+    }
+    bridge.last_in_match = in_match;
 
     let focused = windows.single().map_or(true, |w| w.focused);
     let audio_settings = host.settings().game.audio.clone();
@@ -491,6 +540,7 @@ fn sync_audio_bridge(
                 if let Some(prev) = bridge.external_music_entity.take() {
                     commands.entity(prev).despawn();
                 }
+                bridge.despawn_all_looping_sfx(&mut commands);
                 bridge.stop_music();
             }
             AudioEvent::PlaySfx(cue) => {
@@ -516,15 +566,31 @@ fn sync_audio_bridge(
                         }
                         .with_volume(Volume::Linear(vol))
                         .with_speed(meta.pitch_speed);
-                        commands.spawn((
-                            ExternalSfxEntity,
-                            CuePlaybackGain {
-                                bus: meta.bus,
-                                scale: meta.volume_scale,
-                            },
-                            AudioPlayer(handle),
-                            playback,
-                        ));
+                        if meta.looping {
+                            let ent = commands
+                                .spawn((
+                                    ExternalSfxEntity,
+                                    ActiveLoopingSfx(cue),
+                                    CuePlaybackGain {
+                                        bus: meta.bus,
+                                        scale: meta.volume_scale,
+                                    },
+                                    AudioPlayer(handle),
+                                    playback,
+                                ))
+                                .id();
+                            bridge.replace_looping_sfx(&mut commands, cue, ent);
+                        } else {
+                            commands.spawn((
+                                ExternalSfxEntity,
+                                CuePlaybackGain {
+                                    bus: meta.bus,
+                                    scale: meta.volume_scale,
+                                },
+                                AudioPlayer(handle),
+                                playback,
+                            ));
+                        }
                     }
                 }
             }

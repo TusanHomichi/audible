@@ -213,7 +213,7 @@ fn oversized_wasm_rejected_pre_mount_and_oversized_wgsl_skips_fingerprint_read()
         .as_ref()
         .expect_err("oversized .wgsl must skip stack_fingerprint read and return explicit error");
     assert!(
-        fp_err.contains("exceeds maximum of"),
+        fp_err.contains("file too large") || fp_err.contains("exceeds maximum"),
         "expected bounded fingerprint error, got: {fp_err}"
     );
 }

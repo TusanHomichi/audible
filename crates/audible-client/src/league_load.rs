@@ -12,9 +12,7 @@ use audible_core::{
 };
 use audible_schema::model::{BaseFormation, OffensePreference, Player, Role, Team};
 use audible_schema::mount::{self, Mounted};
-use audible_schema::{
-    AudibleExt, CompiledPresentation, CompiledRules, League, MAX_WASM_MODULE_BYTES, PRESENTATION,
-};
+use audible_schema::{AudibleExt, CompiledPresentation, CompiledRules, League, PRESENTATION};
 use kit_pack::catalog::PackCatalog;
 use kit_pack::discovery::{IgnoredReason, ScanPath};
 use kit_pack::loader::{Content, LoadOptions, StackFingerprint};
@@ -23,7 +21,6 @@ use kit_pack::resolver::{ModInfo, PlanStatus, ResolvedPlan};
 use kit_pack::saves::{self, SavePlan};
 use kit_pack::source::RelPath;
 use kit_runtime::CapabilitySet;
-use kit_ui::ShaderLimits;
 use serde::Deserialize;
 
 use crate::mod_runtime::{PackMatchRules, audible_host_capabilities};
@@ -252,174 +249,14 @@ fn format_plan_failure(plan: &ResolvedPlan) -> String {
     }
 }
 
-/// Pre-mount bounded size & symlink check for disk-backed `.wasm` (2 MiB cap)
-/// and overlapping `.wgsl` (64 KiB cap) assets across `plan.load_order` BEFORE
-/// `kit-pack` reads any asset bytes for mounting, conflict comparison, or
-/// fingerprinting.
+/// Mounts a resolved [`ResolvedPlan`] from `catalog` via `audible-schema`
+/// (enforcing [`audible_schema::mount::BoundedPackSource`] across mount,
+/// conflict checks, asset reads, and stack fingerprinting), computing its save
+/// isolation [`SavePlan`] and deterministic [`StackFingerprint`].
 ///
-/// # Errors
-///
-/// Returns actionable error messages if any `.wasm` file exceeds
-/// [`MAX_WASM_MODULE_BYTES`], if an overlapping `.wgsl` file exceeds
-/// [`ShaderLimits::max_wgsl_bytes`], or if any such file escapes the pack root
-/// via symlink or non-regular file.
-pub fn precheck_plan_bounded_assets(
-    catalog: &PackCatalog<AudibleExt>,
-    plan: &ResolvedPlan,
-) -> Result<(), Vec<String>> {
-    let max_wgsl = ShaderLimits::default().max_wgsl_bytes as u64;
-    let max_wasm = MAX_WASM_MODULE_BYTES as u64;
-    let mut errors = Vec::new();
-    let mut wgsl_seen: BTreeMap<String, Vec<(PackId, PathBuf, RelPath, u64)>> = BTreeMap::new();
-
-    for id in &plan.load_order {
-        let Some(found) = catalog.get(id) else {
-            continue;
-        };
-        let Some(pack_root) = found.path.as_deref() else {
-            continue;
-        };
-        if !pack_root.is_dir() {
-            continue;
-        }
-        let Ok(files) = found.pack.source.list() else {
-            continue;
-        };
-        for rel in files {
-            let Some(ext) = rel.extension() else {
-                continue;
-            };
-            if ext.eq_ignore_ascii_case("wasm") {
-                let segments: Vec<&str> = rel.segments().collect();
-                match kit_io::open_regular_under_root(pack_root, &segments) {
-                    Ok(file) => {
-                        if let Ok(meta) = file.metadata()
-                            && meta.len() > max_wasm
-                        {
-                            errors.push(format!(
-                                "pack `{id}` asset `{rel}` ({} bytes) exceeds maximum WASM size of {max_wasm} bytes",
-                                meta.len()
-                            ));
-                        }
-                    }
-                    Err(err) => {
-                        errors.push(format!(
-                            "pack `{id}` asset `{rel}` failed bounded security check: {err}"
-                        ));
-                    }
-                }
-            } else if ext.eq_ignore_ascii_case("wgsl") {
-                let logical = rel
-                    .strip_dir("assets")
-                    .map_or_else(|| rel.as_str().to_owned(), |r| r.as_str().to_owned());
-                let segments: Vec<&str> = rel.segments().collect();
-                match kit_io::open_regular_under_root(pack_root, &segments) {
-                    Ok(file) => {
-                        let len = file.metadata().map_or(0, |m| m.len());
-                        wgsl_seen.entry(logical).or_default().push((
-                            id.clone(),
-                            pack_root.to_path_buf(),
-                            rel,
-                            len,
-                        ));
-                    }
-                    Err(err) => {
-                        // Non-overlapping invalid shader symlinks still fail closed
-                        // during shader loading, while overlapping ones are blocked here.
-                        wgsl_seen.entry(logical).or_default().push((
-                            id.clone(),
-                            pack_root.to_path_buf(),
-                            rel,
-                            u64::MAX,
-                        ));
-                        let _ = err;
-                    }
-                }
-            }
-        }
-    }
-
-    for (logical, entries) in wgsl_seen {
-        if entries.len() > 1 {
-            for (id, _, rel, len) in entries {
-                if len == u64::MAX {
-                    errors.push(format!(
-                        "pack `{id}` overlapping shader `{rel}` (`{logical}`) is not a regular file under pack root"
-                    ));
-                } else if len > max_wgsl {
-                    errors.push(format!(
-                        "pack `{id}` overlapping shader `{rel}` ({len} bytes) exceeds maximum WGSL size of {max_wgsl} bytes"
-                    ));
-                }
-            }
-        }
-    }
-
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(errors)
-    }
-}
-
-/// Checks whether any mounted `.wgsl` or `.wasm` asset exceeds its byte limit
-/// or violates root confinement via [`kit_io::open_regular_under_root`] BEFORE
-/// [`Content::stack_fingerprint`] reads uncached assets into memory.
-pub fn bounded_stack_fingerprint(
-    content: &Content,
-    pack_paths: &[PathBuf],
-) -> Result<StackFingerprint, String> {
-    let max_wgsl = ShaderLimits::default().max_wgsl_bytes as u64;
-    let max_wasm = MAX_WASM_MODULE_BYTES as u64;
-    for path in content.assets.keys() {
-        let Some(ext) = path.extension() else {
-            continue;
-        };
-        let cap = if ext.eq_ignore_ascii_case("wgsl") {
-            max_wgsl
-        } else if ext.eq_ignore_ascii_case("wasm") {
-            max_wasm
-        } else {
-            continue;
-        };
-        let Some(asset) = content.asset(path) else {
-            continue;
-        };
-        let Some(pack_root) = pack_paths.get(asset.layer) else {
-            continue;
-        };
-        if !pack_root.is_dir() {
-            continue;
-        }
-        let segments: Vec<&str> = asset.file.segments().collect();
-        let file = kit_io::open_regular_under_root(pack_root, &segments).map_err(|err| {
-            format!(
-                "failed to fingerprint mounted pack stack: `{}` in pack `{}`: {err}",
-                asset.file, asset.pack
-            )
-        })?;
-        if let Ok(meta) = file.metadata()
-            && meta.len() > cap
-        {
-            return Err(format!(
-                "failed to fingerprint mounted pack stack: `{}` in pack `{}` ({} bytes) exceeds maximum of {cap} bytes",
-                asset.file,
-                asset.pack,
-                meta.len()
-            ));
-        }
-    }
-    content
-        .stack_fingerprint()
-        .map_err(|err| format!("failed to fingerprint mounted pack stack: {err}"))
-}
-
-/// Mounts a resolved [`ResolvedPlan`] from `catalog` via `audible-schema`,
-/// computing its save isolation [`SavePlan`] and deterministic
-/// [`StackFingerprint`].
-///
-/// Any fingerprinting I/O error is returned in
-/// [`LoadedLeague::stack_fingerprint`] rather than aborting the mount.
+/// Any fingerprinting I/O error (including bounded-size or symlink rejections
+/// on uncached assets) is returned in [`LoadedLeague::stack_fingerprint`]
+/// rather than aborting the mount.
 ///
 /// # Errors
 ///
@@ -432,7 +269,6 @@ pub fn load_catalog_plan(
     if plan.status != PlanStatus::Ready {
         return Err(format_plan_failure(plan));
     }
-    precheck_plan_bounded_assets(catalog, plan).map_err(|errs| errs.join("\n"))?;
     let pack_name = plan
         .root
         .as_ref()
@@ -471,7 +307,10 @@ pub fn load_catalog_plan(
         .map_err(|err| err.render(catalog.sources()))?;
     let league = mounted_to_league_data(&mounted, pack_name)?;
     let save_plan = saves::save_plan(&mounted.content, &PRESENTATION);
-    let stack_fingerprint = bounded_stack_fingerprint(&mounted.content, &pack_paths);
+    let stack_fingerprint = mounted
+        .content
+        .stack_fingerprint()
+        .map_err(|err| format!("failed to fingerprint mounted pack stack: {err}"));
     Ok(LoadedLeague {
         league,
         content: mounted.content,
