@@ -37,13 +37,14 @@ use kit_expr::{
 use kit_pack::error::Seg;
 use kit_pack::key::Key;
 use kit_pack::loader::{Content, FileRole, Finding as PackFinding, Rule, RuleCx, SemanticClaim};
+use kit_pack::manifest::PackKind;
 use kit_pack::node::Node;
 use kit_pack::provenance::Op;
 use serde_json::Value;
 
 pub use crate::expr_decl::{
     DeclaredCommand, DeclaredHook, DeclaredScript, DeclaredScriptStep, DeclaredWasmProvider,
-    SLOT_WASM_CPU_PLAYCALL,
+    MAX_WASM_MODULE_BYTES, SLOT_WASM_CPU_PLAYCALL,
 };
 
 /// Formula slot: `(rating: int) -> int` returning player speed in milli-yards/tick
@@ -641,6 +642,24 @@ impl CompiledRules {
                     base_layer,
                 ) {
                     Ok(owner_layer) => {
+                        // Reject executable WASM in `base` roots BEFORE semantic
+                        // winner selection so an overlay shadowing the slot can
+                        // never conceal a forbidden `base` WASM declaration.
+                        if content
+                            .packs
+                            .get(owner_layer)
+                            .is_some_and(|p| p.kind == PackKind::Base)
+                        {
+                            ownership_errors.push(SchemaFinding::new(
+                                RULES_DIR,
+                                JsonPointer::from_tokens(["wasm_providers", &slot]),
+                                format!(
+                                    "WASM provider `{slot}` cannot be declared in `base` root pack `{}` (executable WASM requires an overlay, sandbox, or total_conversion pack for save isolation)",
+                                    pack_label(content, owner_layer)
+                                ),
+                            ));
+                            continue;
+                        }
                         claims.push(SemanticClaim::from_bytes(
                             format!("wasm_provider:{slot}"),
                             owner_layer,

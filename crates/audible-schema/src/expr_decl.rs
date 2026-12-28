@@ -514,9 +514,10 @@ pub(crate) fn canonical_wasm_claim_bytes(
 }
 
 /// Reads an asset bounded by `max_bytes`, checking on-disk metadata and reading
-/// at most `max_bytes + 1` bytes via `kit_io::open_regular_nonblocking` when
-/// backed by a pack directory on disk so oversized files are rejected before
-/// allocating an unbounded buffer.
+/// at most `max_bytes + 1` bytes via descriptor-relative
+/// `kit_io::open_regular_under_root` when backed by a pack directory on disk so
+/// symlinks, special files, and oversized files are rejected before allocating
+/// an unbounded buffer.
 pub(crate) fn read_bounded_asset(
     asset: &AssetFile<'_>,
     pack_root: Option<&Path>,
@@ -525,9 +526,9 @@ pub(crate) fn read_bounded_asset(
     if let Some(root) = pack_root
         && root.is_dir()
     {
-        let full = root.join(asset.file.as_str());
-        let file = kit_io::open_regular_nonblocking(&full)
-            .map_err(|err| format!("{}: {err}", full.display()))?;
+        let segments: Vec<&str> = asset.file.segments().collect();
+        let file = kit_io::open_regular_under_root(root, &segments)
+            .map_err(|err| format!("{}/{}: {err}", root.display(), asset.file))?;
         if let Ok(meta) = file.metadata()
             && meta.len() > max_bytes as u64
         {
@@ -541,7 +542,7 @@ pub(crate) fn read_bounded_asset(
         let mut buf = Vec::new();
         file.take(cap)
             .read_to_end(&mut buf)
-            .map_err(|err| format!("{}: {err}", full.display()))?;
+            .map_err(|err| format!("{}/{}: {err}", root.display(), asset.file))?;
         if buf.len() > max_bytes {
             return Err(format!(
                 "{} exceeds maximum of {max_bytes} bytes",

@@ -121,7 +121,6 @@ pub struct AudibleModRuntime {
     shared_cpu_playcall: SharedCpuPlaycall,
     shared_rule_diagnostics: SharedRuleDiagnostics,
     shared_mod_state: wasm_provider::SharedModStateSnapshot,
-    has_wasm_providers: bool,
     scheduler: ScriptScheduler<AudibleScriptOp>,
     commands: CommandBuffer<AudibleCommand>,
     tracker: DispatchTracker,
@@ -143,7 +142,6 @@ impl AudibleModRuntime {
             shared_cpu_playcall: Arc::new(RwLock::new(None)),
             shared_rule_diagnostics: Arc::new(Mutex::new(BTreeSet::new())),
             shared_mod_state: Arc::new(RwLock::new(ModStateFile::empty())),
-            has_wasm_providers: false,
             scheduler: ScriptScheduler::new(SchedulerLimits::default()),
             commands: CommandBuffer::new(RuntimeBudget::default().max_commands_per_event),
             tracker: DispatchTracker::new(),
@@ -173,7 +171,6 @@ impl AudibleModRuntime {
             shared_cpu_playcall: Arc::new(RwLock::new(None)),
             shared_rule_diagnostics: Arc::new(Mutex::new(BTreeSet::new())),
             shared_mod_state: Arc::new(RwLock::new(ModStateFile::empty())),
-            has_wasm_providers: false,
             scheduler: ScriptScheduler::new(SchedulerLimits::default()),
             commands: CommandBuffer::new(RuntimeBudget::default().max_commands_per_event),
             tracker: DispatchTracker::new(),
@@ -220,8 +217,17 @@ impl AudibleModRuntime {
         Arc::clone(&self.shared_mod_state)
     }
 
+    fn has_wasm_providers(&self) -> bool {
+        let Ok(slot) = ProviderSlotId::new(SLOT_CPU_PLAYCALL) else {
+            return false;
+        };
+        self.providers
+            .get(&slot)
+            .is_some_and(|reg| reg.source.provider_id.starts_with("wasm:"))
+    }
+
     fn sync_mod_state_snapshot(&self) {
-        if !self.has_wasm_providers {
+        if !self.has_wasm_providers() {
             return;
         }
         if let Ok(mut guard) = self.shared_mod_state.write() {
@@ -324,9 +330,7 @@ impl AudibleModRuntime {
             self.set_hooks(registry);
         }
         if let Some(providers) = staged_providers {
-            self.has_wasm_providers = true;
             self.set_providers(providers);
-            self.sync_mod_state_snapshot();
         }
         if !lowered_scripts.is_empty() {
             if self.scheduler.active_count() == 0 {
@@ -357,6 +361,7 @@ impl AudibleModRuntime {
         if let Ok(mut guard) = self.shared_cpu_playcall.write() {
             *guard = next;
         }
+        self.sync_mod_state_snapshot();
     }
 
     /// Returns the winning CPU play-calling provider, if any pack registered one.

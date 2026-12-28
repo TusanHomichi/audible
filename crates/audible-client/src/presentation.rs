@@ -132,9 +132,10 @@ fn read_bounded_shader_source(
     let bytes = if let Some(root) = pack_root
         && root.is_dir()
     {
-        let full = root.join(asset.file.as_str());
-        let file = kit_io::open_regular_nonblocking(&full)
-            .map_err(|err| ShaderReadError::Io(format!("{}: {err}", full.display())))?;
+        let segments: Vec<&str> = asset.file.segments().collect();
+        let file = kit_io::open_regular_under_root(root, &segments).map_err(|err| {
+            ShaderReadError::Io(format!("{}/{}: {err}", root.display(), asset.file))
+        })?;
         if let Ok(meta) = file.metadata()
             && meta.len() > max_bytes as u64
         {
@@ -145,9 +146,9 @@ fn read_bounded_shader_source(
         }
         let cap = (max_bytes as u64).saturating_add(1);
         let mut buf = Vec::new();
-        file.take(cap)
-            .read_to_end(&mut buf)
-            .map_err(|err| ShaderReadError::Io(format!("{}: {err}", full.display())))?;
+        file.take(cap).read_to_end(&mut buf).map_err(|err| {
+            ShaderReadError::Io(format!("{}/{}: {err}", root.display(), asset.file))
+        })?;
         if buf.len() > max_bytes {
             return Err(ShaderReadError::TooLarge {
                 found: buf.len() as u64,
@@ -220,9 +221,23 @@ pub fn build_shader_overrides(
 
         if let Ok(true) =
             overrides.apply_override(slot_id, asset.pack.clone(), source.clone(), &limits)
-            && let Err(parse_err) = naga::front::wgsl::parse_str(&source)
         {
-            let _ = overrides.mark_compile_failed(slot_id, parse_err.emit_to_string(&source));
+            match naga::front::wgsl::parse_str(&source) {
+                Ok(module) => {
+                    let mut validator = naga::valid::Validator::new(
+                        naga::valid::ValidationFlags::all(),
+                        naga::valid::Capabilities::empty(),
+                    );
+                    if let Err(val_err) = validator.validate(&module) {
+                        let _ =
+                            overrides.mark_compile_failed(slot_id, val_err.emit_to_string(&source));
+                    }
+                }
+                Err(parse_err) => {
+                    let _ =
+                        overrides.mark_compile_failed(slot_id, parse_err.emit_to_string(&source));
+                }
+            }
         }
     }
 

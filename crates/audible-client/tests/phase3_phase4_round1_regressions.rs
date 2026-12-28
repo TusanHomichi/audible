@@ -5,8 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use audible_audio::ResolvedSfx;
-use audible_client::audio::resolve_sfx_with_cues;
+use audible_audio::{AudioRouter, ResolvedSfx};
+use audible_client::audio::{compute_cue_sink_volume, resolve_sfx_with_cues};
 use audible_client::game_host::{GameHostState, install_game_client};
 use audible_client::league_load::load_pack_stack;
 use audible_client::mod_runtime::{CAP_MOD_STATE_WRITE, CAP_WASM_AI};
@@ -15,7 +15,7 @@ use audible_client::presentation::{
     BUILTIN_POST_BROADCAST_WGSL, SHADER_SLOT_POST_BROADCAST, trusted_overlay_theme,
 };
 use audible_core::{CpuPlayChoice, SfxCue, StartupCondition};
-use audible_schema::{AudibleSettings, AudioSettings};
+use audible_schema::{AudibleSettings, AudioSettings, AudioSource};
 use bevy::input::InputPlugin;
 use bevy::prelude::{App, Assets, BackgroundColor, ClearColor, Color, Font, Image, MinimalPlugins};
 use kit_bevy_shell::presentation::rgba8_to_color;
@@ -774,16 +774,42 @@ fn live_moddable_viewport_theme_and_live_audio_cue_routing() {
     )
     .expect("build host");
 
-    // 1. Live audio cue routing resolves `sfx.whistle` to decoded external WAV with 1.5x gain!
-    let (resolved_sfx, cue_scale, warnings) = resolve_sfx_with_cues(
+    // 1. AuthenticRp2a03 bypasses external PCM audio cues so hardware NES audio stays untouched.
+    let authentic_settings = AudioSettings {
+        source: AudioSource::AuthenticRp2a03,
+        ..AudioSettings::default()
+    };
+    let (auth_sfx, _, auth_warnings) = resolve_sfx_with_cues(
         host.content(),
         host.audio_cues(),
         SfxCue::Whistle,
-        &AudioSettings::default(),
+        &authentic_settings,
+    );
+    assert!(auth_warnings.is_empty());
+    assert!(matches!(
+        auth_sfx,
+        ResolvedSfx::BuiltinRp2a03(SfxCue::Whistle)
+    ));
+
+    // 2. ModOverride routes `sfx.whistle` through AudioCueTable to decoded external WAV with 1.5x gain!
+    let mod_settings = AudioSettings {
+        source: AudioSource::ModOverride,
+        ..AudioSettings::default()
+    };
+    let (resolved_sfx, meta, warnings) = resolve_sfx_with_cues(
+        host.content(),
+        host.audio_cues(),
+        SfxCue::Whistle,
+        &mod_settings,
     );
     assert!(warnings.is_empty(), "unexpected warnings: {warnings:?}");
     assert!(matches!(resolved_sfx, ResolvedSfx::External { .. }));
-    assert!((cue_scale - 1.5).abs() < 1e-6);
+    assert!((meta.volume_scale - 1.5).abs() < 1e-6);
+    let gains = AudioRouter::gains(&mod_settings, false);
+    assert!(
+        (compute_cue_sink_volume(gains, meta.bus, 0.0)).abs() < 1e-6,
+        "muted cue (volume_pct: 0) must stay silent after gain recalculation"
+    );
 
     // 2. Live Bevy host consumes `viewport.bg` from UiTrustZone::Moddable for ClearColor
     //    while keeping shell overlay backdrop strictly on UiTrustZone::TrustedOverlay!

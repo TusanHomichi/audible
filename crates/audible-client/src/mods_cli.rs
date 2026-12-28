@@ -23,18 +23,36 @@ use kit_ui::cli::{
 };
 
 use crate::league_load::{
-    audible_reserved_roots, discover_default_catalog, invalid_installed_root_error,
-    open_explicit_pack_catalog,
+    audible_reserved_roots, bounded_stack_fingerprint, discover_default_catalog,
+    invalid_installed_root_error, mounted_to_league_data, open_explicit_pack_catalog,
+    precheck_plan_bounded_assets,
 };
 use crate::mod_runtime::{AudibleModRuntime, audible_host_capabilities};
 use crate::presentation::build_theme_palette;
 
-fn audible_load_options() -> LoadOptions {
-    let base = LoadOptions {
+fn raw_load_options() -> LoadOptions {
+    LoadOptions {
         host_caps: audible_host_capabilities(),
         ..LoadOptions::default()
-    };
-    load_options_with_rules(&base)
+    }
+}
+
+fn kit_cli_load_options() -> LoadOptions {
+    load_options_with_rules(&raw_load_options())
+}
+
+fn pack_paths_for_plan(catalog: &PackCatalog<AudibleExt>, plan: &ResolvedPlan) -> Vec<PathBuf> {
+    plan.load_order
+        .iter()
+        .filter_map(|id| {
+            catalog.get(id).map(|found| {
+                found
+                    .path
+                    .clone()
+                    .unwrap_or_else(|| PathBuf::from(&found.label))
+            })
+        })
+        .collect()
 }
 
 fn grants_for_plan(
@@ -65,6 +83,7 @@ fn validate_full_audible_stack(
     options: &LoadOptions,
     strict_check: bool,
 ) -> Result<mount::Mounted, Vec<String>> {
+    precheck_plan_bounded_assets(catalog, plan)?;
     let mounted = if strict_check {
         mount::check_plan(catalog, plan, options)
     } else {
@@ -77,6 +96,16 @@ fn validate_full_audible_stack(
             .map(str::to_owned)
             .collect::<Vec<_>>()
     })?;
+
+    let pack_name = plan
+        .root
+        .as_ref()
+        .and_then(|id| catalog.get(id))
+        .map_or_else(
+            || "Audible League".to_owned(),
+            |p| p.pack.manifest.name.clone(),
+        );
+    let _ = mounted_to_league_data(&mounted, pack_name).map_err(|err| vec![err])?;
 
     let grants = grants_for_plan(catalog, plan);
     let mut runtime = AudibleModRuntime::from_content(&mounted.content, grants)
@@ -153,7 +182,7 @@ fn summarize_catalog_entries(
 /// root is damaged.
 pub fn inspect_mods(packs: &[PathBuf], settings_path: &Path) -> Result<ModInspectReport, String> {
     let reserved = audible_reserved_roots();
-    let options = audible_load_options();
+    let raw_options = raw_load_options();
 
     if packs.is_empty() {
         let mut catalog = discover_default_catalog();
@@ -163,6 +192,30 @@ pub fn inspect_mods(packs: &[PathBuf], settings_path: &Path) -> Result<ModInspec
             return Err(err);
         }
         let mods = &store.settings().mods;
+        let plan = catalog.plan(&reserved, mods.root.as_ref(), &mods.entries);
+        if plan.status == PlanStatus::Ready
+            && let Err(errs) = precheck_plan_bounded_assets(&catalog, &plan)
+        {
+            let (pack_summaries, invalid, ignored) = summarize_catalog_entries(&catalog, &plan);
+            return Ok(ModInspectReport {
+                ready: true,
+                plan_summary: plan.describe_plan(),
+                load_order: plan
+                    .load_order
+                    .iter()
+                    .map(|id| id.as_str().to_owned())
+                    .collect(),
+                save_scope: None,
+                stack_fingerprint: None,
+                stack_fingerprint_error: None,
+                incomplete_scan: catalog.incomplete().is_some(),
+                packs: pack_summaries,
+                invalid,
+                ignored,
+                mount_errors: errs,
+            });
+        }
+        let kit_options = kit_cli_load_options();
         let mut report = inspect_catalog(
             &mut catalog,
             &spec::content_spec(),
@@ -170,13 +223,13 @@ pub fn inspect_mods(packs: &[PathBuf], settings_path: &Path) -> Result<ModInspec
             &reserved,
             mods.root.as_ref(),
             &mods.entries,
-            &options,
+            &kit_options,
         );
-        if report.ready && report.mount_errors.is_empty() {
-            let plan = catalog.plan(&reserved, mods.root.as_ref(), &mods.entries);
-            if let Err(errs) = validate_full_audible_stack(&mut catalog, &plan, &options, false) {
-                report.mount_errors.extend(errs);
-            }
+        if report.ready
+            && report.mount_errors.is_empty()
+            && let Err(errs) = validate_full_audible_stack(&mut catalog, &plan, &raw_options, false)
+        {
+            report.mount_errors.extend(errs);
         }
         return Ok(report);
     }
@@ -199,16 +252,17 @@ pub fn inspect_mods(packs: &[PathBuf], settings_path: &Path) -> Result<ModInspec
     let mut mount_errors = Vec::new();
 
     if ready {
-        match validate_full_audible_stack(&mut catalog, &plan, &options, false) {
+        match validate_full_audible_stack(&mut catalog, &plan, &raw_options, false) {
             Ok(mounted) => {
                 let sp = save_plan(&mounted.content, &PRESENTATION);
                 save_scope = Some(match sp.scope {
                     SaveScope::Vanilla => "vanilla".to_owned(),
                     SaveScope::Profile { slug } => slug,
                 });
-                match mounted.content.stack_fingerprint() {
+                let pack_paths = pack_paths_for_plan(&catalog, &plan);
+                match bounded_stack_fingerprint(&mounted.content, &pack_paths) {
                     Ok(fp) => stack_fingerprint = Some(fp.sha256),
-                    Err(err) => stack_fingerprint_error = Some(err.to_string()),
+                    Err(err) => stack_fingerprint_error = Some(err),
                 }
             }
             Err(errs) => mount_errors = errs,
@@ -240,7 +294,7 @@ pub fn inspect_mods(packs: &[PathBuf], settings_path: &Path) -> Result<ModInspec
 /// root is damaged.
 pub fn validate_mods(packs: &[PathBuf], settings_path: &Path) -> Result<ModValidateReport, String> {
     let reserved = audible_reserved_roots();
-    let options = audible_load_options();
+    let raw_options = raw_load_options();
 
     if packs.is_empty() {
         let mut catalog = discover_default_catalog();
@@ -250,20 +304,35 @@ pub fn validate_mods(packs: &[PathBuf], settings_path: &Path) -> Result<ModValid
             return Err(err);
         }
         let mods = &store.settings().mods;
+        let plan = catalog.plan(&reserved, mods.root.as_ref(), &mods.entries);
+        if plan.status == PlanStatus::Ready
+            && let Err(errs) = precheck_plan_bounded_assets(&catalog, &plan)
+        {
+            return Ok(ModValidateReport {
+                ok: false,
+                plan_summary: plan.describe_plan(),
+                load_order: plan
+                    .load_order
+                    .iter()
+                    .map(|id| id.as_str().to_owned())
+                    .collect(),
+                errors: errs,
+            });
+        }
+        let kit_options = kit_cli_load_options();
         let mut report = validate_catalog(
             &mut catalog,
             &spec::content_spec(),
             &reserved,
             mods.root.as_ref(),
             &mods.entries,
-            &options,
+            &kit_options,
         );
-        if report.ok {
-            let plan = catalog.plan(&reserved, mods.root.as_ref(), &mods.entries);
-            if let Err(errs) = validate_full_audible_stack(&mut catalog, &plan, &options, true) {
-                report.errors.extend(errs);
-                report.ok = false;
-            }
+        if report.ok
+            && let Err(errs) = validate_full_audible_stack(&mut catalog, &plan, &raw_options, true)
+        {
+            report.errors.extend(errs);
+            report.ok = false;
         }
         return Ok(report);
     }
@@ -284,7 +353,7 @@ pub fn validate_mods(packs: &[PathBuf], settings_path: &Path) -> Result<ModValid
 
     if plan.status != PlanStatus::Ready {
         errors.push(plan_summary.clone());
-    } else if let Err(errs) = validate_full_audible_stack(&mut catalog, &plan, &options, true) {
+    } else if let Err(errs) = validate_full_audible_stack(&mut catalog, &plan, &raw_options, true) {
         errors.extend(errs);
     }
 
