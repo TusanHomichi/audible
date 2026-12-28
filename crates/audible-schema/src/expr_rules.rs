@@ -22,8 +22,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::expr_decl::{
-    HOOK_ROW_FIELDS, RawHookSpec, RawScriptSpec, SCRIPT_ROW_FIELDS, extract_hooks, extract_scripts,
-    hook_when_signature,
+    HOOK_ROW_FIELDS, RawHookSpec, RawScriptSpec, RawWasmProviderSpec, SCRIPT_ROW_FIELDS,
+    WASM_PROVIDER_ROW_FIELDS, extract_hooks, extract_scripts, extract_wasm_providers,
+    hook_when_signature, load_declared_wasm_provider,
 };
 use crate::finding::Finding as SchemaFinding;
 use crate::spec::{RULES_DIR, RULES_DOC};
@@ -35,11 +36,15 @@ use kit_expr::{
 use kit_pack::error::Seg;
 use kit_pack::key::Key;
 use kit_pack::loader::{Content, FileRole, Finding as PackFinding, Rule, RuleCx, SemanticClaim};
+use kit_pack::manifest::PackKind;
 use kit_pack::node::Node;
 use kit_pack::provenance::Op;
 use serde_json::Value;
 
-pub use crate::expr_decl::{DeclaredCommand, DeclaredHook, DeclaredScript, DeclaredScriptStep};
+pub use crate::expr_decl::{
+    DeclaredCommand, DeclaredHook, DeclaredScript, DeclaredScriptStep, DeclaredWasmProvider,
+    MAX_WASM_MODULE_BYTES, SLOT_WASM_CPU_PLAYCALL,
+};
 
 /// Formula slot: `(rating: int) -> int` returning player speed in milli-yards/tick
 /// (`180` = `0.180` yds/tick; vanilla: `95 + clamp(rating, 6, 100) * 85 / 100`).
@@ -282,6 +287,8 @@ impl Rule for RulesExprValidator {
         findings.extend(hook_findings);
         let (_, script_findings) = extract_scripts(cx.node);
         findings.extend(script_findings);
+        let (_, wasm_findings) = extract_wasm_providers(cx.node);
+        findings.extend(wasm_findings);
         findings
     }
 }
@@ -291,6 +298,7 @@ enum ClaimPayload {
     RuleTable(String, Vec<RuleEntry>),
     Hook(String, RawHookSpec),
     Script(String, RawScriptSpec),
+    WasmProvider(String, RawWasmProviderSpec),
 }
 
 /// Computes the exact load-order layer that determined `(doc_name, section, key)`
@@ -430,6 +438,7 @@ pub struct CompiledRules {
     cpu_offense_play: Option<CompiledRuleTable>,
     hooks: Vec<DeclaredHook>,
     scripts: Vec<DeclaredScript>,
+    wasm_providers: Vec<DeclaredWasmProvider>,
     budget: EvalBudget,
 }
 
@@ -452,6 +461,7 @@ impl CompiledRules {
             cpu_offense_play: None,
             hooks: Vec::new(),
             scripts: Vec::new(),
+            wasm_providers: Vec::new(),
             budget: EvalBudget::default(),
         }
     }
@@ -484,6 +494,12 @@ impl CompiledRules {
     #[must_use]
     pub fn scripts(&self) -> &[DeclaredScript] {
         &self.scripts
+    }
+
+    /// Validated declarative WASM subsystem providers sourced from mounted `rules/*.json` files.
+    #[must_use]
+    pub fn wasm_providers(&self) -> &[DeclaredWasmProvider] {
+        &self.wasm_providers
     }
 
     /// Compiles and resolves all mounted `rules/*.json` documents from `content`,
@@ -599,6 +615,47 @@ impl CompiledRules {
                     Err(finding) => ownership_errors.push(finding),
                 }
             }
+            let (raw_wasm, _) = extract_wasm_providers(node);
+            for (slot, spec) in raw_wasm {
+                match executable_owner_layer(
+                    content,
+                    doc_name,
+                    "wasm_providers",
+                    &slot,
+                    WASM_PROVIDER_ROW_FIELDS,
+                    &spec.field_names,
+                    base_layer,
+                ) {
+                    Ok(owner_layer) => {
+                        // Reject executable WASM in `base` roots BEFORE semantic
+                        // winner selection so an overlay shadowing the slot can
+                        // never conceal a forbidden `base` WASM declaration.
+                        if content
+                            .packs
+                            .get(owner_layer)
+                            .is_some_and(|p| p.kind == PackKind::Base)
+                        {
+                            ownership_errors.push(SchemaFinding::new(
+                                RULES_DIR,
+                                JsonPointer::from_tokens(["wasm_providers", &slot]),
+                                format!(
+                                    "WASM provider `{slot}` cannot be declared in `base` root pack `{}` (executable WASM requires an overlay, sandbox, or total_conversion pack for save isolation)",
+                                    pack_label(content, owner_layer)
+                                ),
+                            ));
+                            continue;
+                        }
+                        claims.push(SemanticClaim::from_bytes(
+                            format!("wasm_provider:{slot}"),
+                            owner_layer,
+                            source_for(doc_name, owner_layer),
+                            &spec.canonical_bytes,
+                        ));
+                        payloads.push(ClaimPayload::WasmProvider(slot, spec));
+                    }
+                    Err(finding) => ownership_errors.push(finding),
+                }
+            }
         }
         if !ownership_errors.is_empty() {
             return Err(ownership_errors);
@@ -618,6 +675,7 @@ impl CompiledRules {
         let mut winning_cpu_entries: Option<Vec<RuleEntry>> = None;
         let mut declared_hooks = Vec::new();
         let mut declared_scripts = Vec::new();
+        let mut declared_wasm = Vec::new();
 
         for winner in resolution.winners.values() {
             match &payloads[winner.claim_index] {
@@ -673,6 +731,15 @@ impl CompiledRules {
                         steps: spec.steps.clone(),
                     });
                 }
+                ClaimPayload::WasmProvider(slot, spec) => {
+                    declared_wasm.push(load_declared_wasm_provider(
+                        content,
+                        winner.layer,
+                        &winner.pack,
+                        slot,
+                        spec,
+                    )?);
+                }
             }
         }
 
@@ -709,6 +776,7 @@ impl CompiledRules {
             cpu_offense_play,
             hooks: declared_hooks,
             scripts: declared_scripts,
+            wasm_providers: declared_wasm,
             budget: EvalBudget::default(),
         })
     }

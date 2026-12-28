@@ -33,6 +33,14 @@ pub const DEFENSE_SCRIPTS: &str = "defense_scripts";
 pub const RULES_DOC: &str = "rules";
 /// Pack directory holding optional `kit-expr` gameplay rule files (`rules/*.json`).
 pub const RULES_DIR: &str = "rules";
+/// Open-family presentation document spec name for optional `kit-ui` themes.
+pub const THEME_DOC: &str = "theme";
+/// Pack directory holding optional presentation theme files (`themes/*.json`).
+pub const THEME_DIR: &str = "themes";
+/// Open-family presentation document spec name for optional `kit-ui` audio cues.
+pub const AUDIO_CUES_DOC: &str = "audio_cues";
+/// Pack directory holding optional logical audio cue tables (`audio_cues/*.json`).
+pub const AUDIO_CUES_DIR: &str = "audio_cues";
 
 /// Longest first or last name field (the joint limit is a rule).
 pub const NAME_MAX_CHARS: u32 = 16;
@@ -490,12 +498,120 @@ fn rules_doc() -> Ty {
         min_rows: 0,
         max_rows: Some(16),
     }));
+    let wasm_provider_row = strukt(vec![
+        (
+            "module",
+            req(Ty::Str {
+                max_chars: 128,
+                charset: None,
+            }),
+        ),
+        (
+            "export",
+            FieldDef::opt(Ty::Str {
+                max_chars: 64,
+                charset: None,
+            }),
+        ),
+        ("max_fuel", FieldDef::opt(int(100, 1_000_000))),
+    ]);
+    let wasm_providers = Ty::Table(Box::new(TableSpec {
+        name: None,
+        key: KeyTy::str(64),
+        encoding: Encoding::MapObject,
+        rows: Rows::Uniform(wasm_provider_row),
+        add: true,
+        delete: true,
+        min_rows: 0,
+        max_rows: Some(8),
+    }));
     strukt(vec![
         ("formulas", FieldDef::opt(formulas)),
         ("rule_tables", FieldDef::opt(rule_tables)),
         ("hooks", FieldDef::opt(hooks)),
         ("scripts", FieldDef::opt(scripts)),
+        ("wasm_providers", FieldDef::opt(wasm_providers)),
     ])
+}
+
+fn theme_doc() -> Ty {
+    let map_table = |row: Ty, max_rows: u32| {
+        Ty::Table(Box::new(TableSpec {
+            name: None,
+            key: KeyTy::str(64),
+            encoding: Encoding::MapObject,
+            rows: Rows::Uniform(row),
+            add: true,
+            delete: true,
+            min_rows: 0,
+            max_rows: Some(max_rows),
+        }))
+    };
+    let colors = map_table(
+        Ty::Str {
+            max_chars: 9,
+            charset: None,
+        },
+        256,
+    );
+    let spacing = map_table(int(0, 1024), 128);
+    let borders = map_table(int(0, 1024), 64);
+    let fonts = map_table(
+        Ty::Str {
+            max_chars: 256,
+            charset: None,
+        },
+        32,
+    );
+    strukt(vec![
+        ("colors", FieldDef::opt(colors)),
+        ("spacing", FieldDef::opt(spacing)),
+        ("borders", FieldDef::opt(borders)),
+        ("fonts", FieldDef::opt(fonts)),
+    ])
+}
+
+fn audio_cues_doc() -> Ty {
+    let cue_row = strukt(vec![
+        (
+            "bus",
+            req(Ty::Enum(vec![
+                "ambient".to_owned(),
+                "music".to_owned(),
+                "sfx".to_owned(),
+                "ui".to_owned(),
+                "voice".to_owned(),
+            ])),
+        ),
+        (
+            "asset_stem",
+            req(Ty::Str {
+                max_chars: 256,
+                charset: None,
+            }),
+        ),
+        ("volume_pct", FieldDef::opt(int(0, 200))),
+        ("pitch_cents", FieldDef::opt(int(-1200, 1200))),
+        ("looping", FieldDef::opt(Ty::Bool)),
+        (
+            "fallback_stem",
+            FieldDef::opt(Ty::Str {
+                max_chars: 256,
+                charset: None,
+            }),
+        ),
+    ]);
+    let cues = Ty::Table(Box::new(TableSpec {
+        name: None,
+        key: KeyTy::str(64),
+        encoding: Encoding::MapObject,
+        rows: Rows::Uniform(cue_row),
+        add: true,
+        delete: true,
+        min_rows: 0,
+        max_rows: Some(1024),
+    }));
+    strukt(vec![("cues", FieldDef::opt(cues))])
 }
 
 /// The type model of every document.
@@ -548,6 +664,8 @@ pub fn pack_spec() -> PackSpec {
         .map(|(file, root)| (model::doc_name(file).to_owned(), doc(root)))
         .collect();
     doc_map.insert(RULES_DOC.to_owned(), doc(rules_doc()));
+    doc_map.insert(THEME_DOC.to_owned(), doc(theme_doc()));
+    doc_map.insert(AUDIO_CUES_DOC.to_owned(), doc(audio_cues_doc()));
     PackSpec {
         docs: doc_map,
         // A jersey byte precedes the two concatenated names. Both fields
@@ -578,6 +696,12 @@ pub fn content_spec() -> ContentSpec {
         })
         .each_file(RULES_DOC, RULES_DIR, "json")
         .open_family(RULES_DOC)
+        .each_file(THEME_DOC, THEME_DIR, "json")
+        .open_family(THEME_DOC)
+        .presentation_only(THEME_DOC)
+        .each_file(AUDIO_CUES_DOC, AUDIO_CUES_DIR, "json")
+        .open_family(AUDIO_CUES_DOC)
+        .presentation_only(AUDIO_CUES_DOC)
         .build()
         .expect("the Audible content spec is valid")
 }
@@ -589,13 +713,18 @@ mod tests {
     #[test]
     fn the_content_spec_builds() {
         let spec = content_spec();
-        assert_eq!(spec.docs().len(), model::FILES.len() + 1);
+        assert_eq!(spec.docs().len(), model::FILES.len() + 3);
         assert!(
             spec.docs()
                 .values()
                 .all(|doc| doc.load == kit_pack::Load::Eager)
         );
         assert!(spec.is_open(RULES_DOC));
+        assert!(!spec.docs()[RULES_DOC].presentation);
+        assert!(spec.is_open(THEME_DOC));
+        assert!(spec.docs()[THEME_DOC].presentation);
+        assert!(spec.is_open(AUDIO_CUES_DOC));
+        assert!(spec.docs()[AUDIO_CUES_DOC].presentation);
     }
 
     #[test]

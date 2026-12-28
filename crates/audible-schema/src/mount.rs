@@ -2,21 +2,122 @@
 //! its CHR sheets.
 
 use crate::chr;
+use crate::expr_decl::MAX_WASM_MODULE_BYTES;
 use crate::expr_rules::{CompiledRules, RulesExprValidator};
 use crate::ext::{AudibleExt, CHR_BANKS, CHR_DIR, chr_sheet};
 use crate::finding::Finding;
 use crate::model::{self, League};
+use crate::presentation::{CompiledPresentation, PresentationValidator};
 use crate::{rules, spec};
 use kit_diag::{JsonPointer, SourceMap};
 use kit_pack::catalog::PackCatalog;
 use kit_pack::compose::DocWire;
 use kit_pack::discovery::{OpenPack, open_pack};
 use kit_pack::loader::{Content, LoadOptions};
-use kit_pack::report::{KitPackError, Report};
+use kit_pack::manifest::PackKind;
+use kit_pack::report::{KitPackError, KitPackErrorKind, Report};
 use kit_pack::resolver::ResolvedPlan;
-use kit_pack::source::{DirectorySource, RelPath};
+use kit_pack::source::{DirectorySource, PackSource, RelPath, SourceError, SourceErrorKind};
+use kit_ui::ShaderLimits;
+use std::io::{self, Read};
 use std::path::Path;
 use std::sync::Arc;
+
+/// Maximum byte size allowed for non-WASM, non-WGSL pack assets read through
+/// [`BoundedPackSource`] (16 MiB).
+pub const MAX_GENERAL_ASSET_BYTES: usize = 16 * 1024 * 1024;
+
+/// [`PackSource`] wrapper enforcing descriptor-relative root confinement
+/// (`kit_io::open_regular_under_root`, rejecting symlinks and non-regular files)
+/// and strict per-extension byte limits on a single open file descriptor (zero
+/// TOCTOU reopen) across mount, conflict checks, asset reads, and stack
+/// fingerprinting:
+///
+/// - `.wasm` modules: [`MAX_WASM_MODULE_BYTES`] (2 MiB)
+/// - `.wgsl` shaders: [`ShaderLimits::max_wgsl_bytes`] (64 KiB)
+/// - all other files: [`MAX_GENERAL_ASSET_BYTES`] (16 MiB)
+#[derive(Clone)]
+pub struct BoundedPackSource {
+    inner: Arc<dyn PackSource>,
+}
+
+impl BoundedPackSource {
+    /// Wraps `inner` with per-extension byte limits and root-confined reads.
+    #[must_use]
+    pub fn new(inner: Arc<dyn PackSource>) -> Self {
+        Self { inner }
+    }
+
+    /// Returns the maximum permitted byte size for `path`.
+    #[must_use]
+    pub fn max_bytes_for(path: &RelPath) -> usize {
+        match path.extension() {
+            Some(ext) if ext.eq_ignore_ascii_case("wasm") => MAX_WASM_MODULE_BYTES,
+            Some(ext) if ext.eq_ignore_ascii_case("wgsl") => ShaderLimits::default().max_wgsl_bytes,
+            _ => MAX_GENERAL_ASSET_BYTES,
+        }
+    }
+
+    fn source_err(&self, path: &RelPath, kind: SourceErrorKind) -> SourceError {
+        SourceError {
+            source_label: self.inner.label().to_owned(),
+            path: Some(path.as_str().to_owned()),
+            kind,
+        }
+    }
+}
+
+impl PackSource for BoundedPackSource {
+    fn label(&self) -> &str {
+        self.inner.label()
+    }
+
+    fn path(&self) -> Option<&Path> {
+        self.inner.path()
+    }
+
+    fn list(&self) -> Result<Vec<RelPath>, SourceError> {
+        self.inner.list()
+    }
+
+    fn read(&self, path: &RelPath) -> Result<Vec<u8>, SourceError> {
+        let cap = Self::max_bytes_for(path);
+        if let Some(root) = self.inner.path()
+            && root.is_dir()
+        {
+            let segments: Vec<&str> = path.segments().collect();
+            let file = kit_io::open_regular_under_root(root, &segments).map_err(|err| {
+                let kind = match err {
+                    kit_io::RegularOpenError::NotFound => SourceErrorKind::NotFound,
+                    kit_io::RegularOpenError::Symlink => SourceErrorKind::Symlink,
+                    kit_io::RegularOpenError::NotRegularFile => SourceErrorKind::NotRegularFile,
+                    kit_io::RegularOpenError::Io(e) => SourceErrorKind::Io(e.kind()),
+                };
+                self.source_err(path, kind)
+            })?;
+            if let Ok(meta) = file.metadata()
+                && meta.len() > cap as u64
+            {
+                return Err(self.source_err(path, SourceErrorKind::Io(io::ErrorKind::FileTooLarge)));
+            }
+            let read_cap = (cap as u64).saturating_add(1);
+            let mut buf = Vec::new();
+            file.take(read_cap)
+                .read_to_end(&mut buf)
+                .map_err(|e| self.source_err(path, SourceErrorKind::Io(e.kind())))?;
+            if buf.len() > cap {
+                return Err(self.source_err(path, SourceErrorKind::Io(io::ErrorKind::FileTooLarge)));
+            }
+            return Ok(buf);
+        }
+
+        let bytes = self.inner.read(path)?;
+        if bytes.len() > cap {
+            return Err(self.source_err(path, SourceErrorKind::Io(io::ErrorKind::FileTooLarge)));
+        }
+        Ok(bytes)
+    }
+}
 
 /// Why a pack set does not mount.
 #[derive(Debug)]
@@ -54,9 +155,11 @@ pub struct Mounted {
     pub chr: Vec<u8>,
     /// Compiled `kit-expr` gameplay formulas and rule tables (empty when unoverridden).
     pub rules: CompiledRules,
+    /// Validated `kit-ui` presentation themes and logical audio cue routing tables.
+    pub presentation: CompiledPresentation,
 }
 
-/// Opens the pack in directory `path`.
+/// Opens the pack in directory `path` wrapped in [`BoundedPackSource`].
 ///
 /// # Errors
 ///
@@ -65,7 +168,9 @@ pub fn open_dir(
     path: &Path,
     sources: &mut SourceMap,
 ) -> Result<OpenPack<AudibleExt>, KitPackError> {
-    open_pack(Arc::new(DirectorySource::new(path)), sources)
+    let bounded: Arc<dyn PackSource> =
+        Arc::new(BoundedPackSource::new(Arc::new(DirectorySource::new(path))));
+    open_pack(bounded, sources)
 }
 
 /// The CHR sheets: all 16 present, nothing else under `chr/`, and each
@@ -118,27 +223,56 @@ fn decode_league(content: &Content) -> Result<League, Vec<Finding>> {
     })
 }
 
-fn with_league_rules(options: &LoadOptions) -> LoadOptions {
+/// Returns a copy of `options` with Audible's built-in mount-time validation
+/// rules (`LeagueRules`, `RulesExprValidator`, and `PresentationValidator`)
+/// attached.
+#[must_use]
+pub fn load_options_with_rules(options: &LoadOptions) -> LoadOptions {
     let mut options = options.clone();
     options.rules.push(Arc::new(rules::LeagueRules));
     options.rules.push(Arc::new(RulesExprValidator));
+    options.rules.push(Arc::new(PresentationValidator));
     options
+}
+
+fn wrap_bounded_sources(
+    pack_sources: Vec<Arc<dyn PackSource>>,
+    sources: &mut SourceMap,
+) -> Result<Vec<OpenPack<AudibleExt>>, MountError> {
+    let mut wrapped = Vec::with_capacity(pack_sources.len());
+    for source in pack_sources {
+        let bounded: Arc<dyn PackSource> = Arc::new(BoundedPackSource::new(source));
+        // Open against a scratch SourceMap so already-opened packs do not
+        // double-count `mod.json` in the caller's SourceMap. If reopening
+        // fails (for example `mod.json` was tampered with post-discovery),
+        // re-open against `sources` so rendered spans resolve accurately.
+        let mut scratch = SourceMap::new();
+        let pack = match open_pack(Arc::clone(&bounded), &mut scratch) {
+            Ok(pack) => pack,
+            Err(_) => open_pack(bounded, sources)
+                .map_err(|err| MountError::Kit(Report { errors: vec![err] }))?,
+        };
+        wrapped.push(pack);
+    }
+    Ok(wrapped)
 }
 
 fn finish_mount(content: Content) -> Result<Mounted, MountError> {
     let league = decode_league(&content).map_err(MountError::League)?;
     let chr = read_chr(&content, Vec::new()).map_err(MountError::League)?;
     let rules = CompiledRules::compile_from_content(&content).map_err(MountError::League)?;
+    let presentation = CompiledPresentation::from_content(&content).map_err(MountError::League)?;
     Ok(Mounted {
         content,
         league,
         chr,
         rules,
+        presentation,
     })
 }
 
-/// Loads `packs` (the root first, then overlays in load order) and reads
-/// the league.
+/// Loads `packs` (the root first, then overlays in load order) through
+/// [`BoundedPackSource`] and reads the league.
 ///
 /// # Errors
 ///
@@ -148,15 +282,19 @@ pub fn load(
     options: &LoadOptions,
     sources: &mut SourceMap,
 ) -> Result<Mounted, MountError> {
-    let options = with_league_rules(options);
+    let options = load_options_with_rules(options);
+    let raw_sources: Vec<Arc<dyn PackSource>> =
+        packs.iter().map(|p| Arc::clone(&p.source)).collect();
+    let bounded = wrap_bounded_sources(raw_sources, sources)?;
+    let refs: Vec<&OpenPack<AudibleExt>> = bounded.iter().collect();
     let content =
-        kit_pack::load(&spec::content_spec(), packs, &options, sources).map_err(MountError::Kit)?;
+        kit_pack::load(&spec::content_spec(), &refs, &options, sources).map_err(MountError::Kit)?;
     finish_mount(content)
 }
 
 /// Loads a [`ResolvedPlan`] from `catalog` using the catalog's own
-/// [`SourceMap`], running Audible's league rules and decoding the league and
-/// CHR banks.
+/// [`SourceMap`], wrapping every active pack in [`BoundedPackSource`], running
+/// Audible's league rules, and decoding the league and CHR banks.
 ///
 /// # Errors
 ///
@@ -167,16 +305,32 @@ pub fn load_plan(
     plan: &ResolvedPlan,
     options: &LoadOptions,
 ) -> Result<Mounted, MountError> {
-    let options = with_league_rules(options);
-    let content = catalog
-        .load_plan(&spec::content_spec(), plan, &options)
-        .map_err(MountError::Kit)?;
+    let options = load_options_with_rules(options);
+    let Some(matched) = catalog.packs_for_plan(plan) else {
+        return Err(MountError::Kit(Report {
+            errors: vec![KitPackError::from(KitPackErrorKind::BadLoadOrder {
+                index: 0,
+                kind: PackKind::Overlay,
+            })],
+        }));
+    };
+    let raw_sources: Vec<Arc<dyn PackSource>> =
+        matched.iter().map(|p| Arc::clone(&p.source)).collect();
+    let bounded = wrap_bounded_sources(raw_sources, catalog.sources_mut())?;
+    let refs: Vec<&OpenPack<AudibleExt>> = bounded.iter().collect();
+    let content = kit_pack::load(
+        &spec::content_spec(),
+        &refs,
+        &options,
+        catalog.sources_mut(),
+    )
+    .map_err(MountError::Kit)?;
     finish_mount(content)
 }
 
 /// Runs the offline validator on a [`ResolvedPlan`] from `catalog` using the
-/// catalog's own [`SourceMap`], retaining the mounted league and decoded CHR
-/// banks.
+/// catalog's own [`SourceMap`] through [`BoundedPackSource`], retaining the
+/// mounted league and decoded CHR banks.
 ///
 /// # Errors
 ///
@@ -186,10 +340,26 @@ pub fn check_plan(
     plan: &ResolvedPlan,
     options: &LoadOptions,
 ) -> Result<Mounted, MountError> {
-    let options = with_league_rules(options);
-    let content = catalog
-        .check_plan(&spec::content_spec(), plan, &options)
-        .map_err(MountError::Kit)?;
+    let options = load_options_with_rules(options);
+    let Some(matched) = catalog.packs_for_plan(plan) else {
+        return Err(MountError::Kit(Report {
+            errors: vec![KitPackError::from(KitPackErrorKind::BadLoadOrder {
+                index: 0,
+                kind: PackKind::Overlay,
+            })],
+        }));
+    };
+    let raw_sources: Vec<Arc<dyn PackSource>> =
+        matched.iter().map(|p| Arc::clone(&p.source)).collect();
+    let bounded = wrap_bounded_sources(raw_sources, catalog.sources_mut())?;
+    let refs: Vec<&OpenPack<AudibleExt>> = bounded.iter().collect();
+    let content = kit_pack::load_checked(
+        &spec::content_spec(),
+        &refs,
+        &options,
+        catalog.sources_mut(),
+    )
+    .map_err(MountError::Kit)?;
     finish_mount(content)
 }
 
@@ -217,8 +387,6 @@ pub fn check_and_load(
     options: &LoadOptions,
     sources: &mut SourceMap,
 ) -> Result<Mounted, MountError> {
-    // All league documents are eager. Retain the checked mount instead
-    // of reading the files again and returning a different set of bytes.
     let mut mounted = load(packs, options, sources)?;
     mounted
         .content

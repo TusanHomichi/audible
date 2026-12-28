@@ -10,9 +10,9 @@ use audible_client::game_host::GameHostState;
 use audible_client::league_load::load_pack_stack;
 use audible_client::mod_runtime::{
     AudibleCommand, AudibleHookHandler, AudibleModRuntime, AudibleScriptOp, CAP_AUDIO_CUE,
-    CAP_MATCH_BANNER, CAP_MATCH_SCORE, CAP_MOD_STATE_WRITE, CpuPlaycallProvider, HOOK_PLAY_END,
-    HOOK_PLAY_START, HOOK_SCORE, HOOK_SNAP, HookEmitError, PackMatchRules, SLOT_CPU_PLAYCALL,
-    SpawnScriptError,
+    CAP_MATCH_BANNER, CAP_MATCH_SCORE, CAP_MOD_STATE_WRITE, CpuPlaycallOutcome,
+    CpuPlaycallProvider, HOOK_PLAY_END, HOOK_PLAY_START, HOOK_SCORE, HOOK_SNAP, HookEmitError,
+    PackMatchRules, SLOT_CPU_PLAYCALL, SpawnScriptError,
 };
 use audible_core::{
     AudioEvent, ControlMode, CpuPlayChoice, FrameBuffer, GameScreen, GameSession, MatchEvent,
@@ -449,7 +449,9 @@ fn runtime_hooks_providers_and_capability_gated_commands_enforce_order_and_isola
             pack: PackId::new("mod-a").unwrap(),
             provider_id: "a_ai".to_owned(),
         },
-        CpuPlaycallProvider(Arc::new(|_, _, _, _| CpuPlayChoice::Run)),
+        CpuPlaycallProvider(Arc::new(|_, _, _, _| {
+            CpuPlaycallOutcome::Choose(CpuPlayChoice::Run)
+        })),
     );
     pb.register(
         playcall_slot.clone(),
@@ -458,7 +460,9 @@ fn runtime_hooks_providers_and_capability_gated_commands_enforce_order_and_isola
             pack: PackId::new("mod-b").unwrap(),
             provider_id: "b_ai".to_owned(),
         },
-        CpuPlaycallProvider(Arc::new(|_, _, _, _| CpuPlayChoice::Pass)),
+        CpuPlaycallProvider(Arc::new(|_, _, _, _| {
+            CpuPlaycallOutcome::Choose(CpuPlayChoice::Pass)
+        })),
     );
     let prov_errs = runtime_unordered
         .build_providers(pb)
@@ -607,7 +611,9 @@ fn runtime_hooks_providers_and_capability_gated_commands_enforce_order_and_isola
             pack: PackId::new("mod-a").unwrap(),
             provider_id: "a_ai".to_owned(),
         },
-        CpuPlaycallProvider(Arc::new(|_, _, _, _| CpuPlayChoice::Run)),
+        CpuPlaycallProvider(Arc::new(|_, _, _, _| {
+            CpuPlaycallOutcome::Choose(CpuPlayChoice::Run)
+        })),
     );
     pb2.register(
         playcall_slot,
@@ -616,7 +622,9 @@ fn runtime_hooks_providers_and_capability_gated_commands_enforce_order_and_isola
             pack: PackId::new("mod-b").unwrap(),
             provider_id: "b_ai".to_owned(),
         },
-        CpuPlaycallProvider(Arc::new(|_, _, _, _| CpuPlayChoice::Pass)),
+        CpuPlaycallProvider(Arc::new(|_, _, _, _| {
+            CpuPlaycallOutcome::Choose(CpuPlayChoice::Pass)
+        })),
     );
     let providers = runtime
         .build_providers(pb2)

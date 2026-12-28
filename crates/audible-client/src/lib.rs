@@ -30,6 +30,8 @@ pub mod audio;
 pub mod game_host;
 pub mod league_load;
 pub mod mod_runtime;
+pub mod mods_cli;
+pub mod presentation;
 pub mod probe;
 pub mod scenario;
 pub mod smoke;

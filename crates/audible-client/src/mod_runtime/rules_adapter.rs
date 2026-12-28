@@ -18,8 +18,25 @@ use kit_expr::EvalError;
 /// Maximum unique runtime formula/rule diagnostics retained per session.
 const MAX_RUNTIME_DIAGNOSTICS: usize = 64;
 
+/// Outcome returned by a [`CpuPlaycallProvider`].
+///
+/// Separating intentional delegation from fail-closed vanilla fallback prevents
+/// a trapped or fuel-exhausted WASM provider from accidentally falling through
+/// to another pack's `cpu.offense_play` rule table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CpuPlaycallOutcome {
+    /// Use this explicit play call.
+    Choose(CpuPlayChoice),
+    /// Intentionally delegate to the pack's `cpu.offense_play` rule table (or
+    /// vanilla Rust AI if no rule matches).
+    Delegate,
+    /// Provider trapped, hit fuel exhaustion, or is poisoned: bypass rule
+    /// tables and run compiled Rust vanilla AI directly.
+    ForceVanilla,
+}
+
 /// Optional deterministic CPU offensive play-calling provider function.
-pub type CpuPlaycallFn = Arc<dyn Fn(u8, i32, i32, u8) -> CpuPlayChoice + Send + Sync>;
+pub type CpuPlaycallFn = Arc<dyn Fn(u8, i32, i32, u8) -> CpuPlaycallOutcome + Send + Sync>;
 
 /// Wrapper around [`CpuPlaycallFn`] implementing [`fmt::Debug`].
 #[derive(Clone)]
@@ -226,16 +243,16 @@ impl MatchRules for PackMatchRules {
         dist_to_goal: i32,
         pass_bias: u8,
     ) -> CpuPlayChoice {
-        let provider_choice = self
+        let provider_outcome = self
             .cpu_playcall
             .read()
             .ok()
             .and_then(|guard| guard.as_ref().cloned())
             .map(|provider| (provider.0)(down, yards_to_go, dist_to_goal, pass_bias));
-        if let Some(choice) = provider_choice
-            && choice != CpuPlayChoice::Default
-        {
-            return choice;
+        match provider_outcome {
+            Some(CpuPlaycallOutcome::Choose(choice)) => return choice,
+            Some(CpuPlaycallOutcome::ForceVanilla) => return CpuPlayChoice::Default,
+            Some(CpuPlaycallOutcome::Delegate) | None => {}
         }
         match self
             .compiled

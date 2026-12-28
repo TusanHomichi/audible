@@ -11,8 +11,10 @@ publish.workspace = true
 [dependencies]
 kit-diag.workspace = true
 kit-expr.workspace = true
+kit-io.workspace = true
 kit-pack.workspace = true
 kit-settings.workspace = true
+kit-ui.workspace = true
 png.workspace = true
 schemars.workspace = true
 serde.workspace = true
