@@ -12,6 +12,7 @@
 //! - [`position`] and [`rating`]: roster slots and the rating ladder.
 
 pub mod chr;
+mod expr_decl;
 pub mod expr_rules;
 pub mod ext;
 pub mod finding;

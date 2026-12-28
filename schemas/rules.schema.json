@@ -52,6 +52,99 @@
       },
       "type": "object"
     },
+    "hooks": {
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z0-9_][a-z0-9_.]{0,63}$": {
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "enum": [
+                "award_bonus_points",
+                "emit_banner",
+                "none",
+                "play_sfx",
+                "set_flag",
+                "set_var"
+              ]
+            },
+            "detail": {
+              "maxLength": 64,
+              "type": "string"
+            },
+            "flag": {
+              "type": "boolean"
+            },
+            "hook": {
+              "enum": [
+                "match.on_play_end",
+                "match.on_play_start",
+                "match.on_score",
+                "match.on_snap"
+              ]
+            },
+            "key": {
+              "maxLength": 128,
+              "type": "string"
+            },
+            "phase": {
+              "enum": [
+                "after",
+                "before",
+                "observe",
+                "register",
+                "replace"
+              ]
+            },
+            "points": {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "priority": {
+              "maximum": 10000,
+              "minimum": -10000,
+              "type": "integer"
+            },
+            "sfx": {
+              "maxLength": 32,
+              "type": "string"
+            },
+            "side": {
+              "enum": [
+                "away",
+                "home"
+              ]
+            },
+            "ticks": {
+              "maximum": 600,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "title": {
+              "maxLength": 64,
+              "type": "string"
+            },
+            "value": {
+              "maximum": 1000000,
+              "minimum": -1000000,
+              "type": "integer"
+            },
+            "when": {
+              "maxLength": 16384,
+              "type": "string"
+            }
+          },
+          "required": [
+            "command",
+            "hook",
+            "phase"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
     "rule_tables": {
       "additionalProperties": false,
       "patternProperties": {
@@ -85,6 +178,89 @@
           },
           "maxItems": 64,
           "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "scripts": {
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z0-9_][a-z0-9_.]{0,63}$": {
+          "additionalProperties": false,
+          "properties": {
+            "steps": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "detail": {
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "flag": {
+                    "type": "boolean"
+                  },
+                  "key": {
+                    "maxLength": 128,
+                    "type": "string"
+                  },
+                  "op": {
+                    "enum": [
+                      "award_bonus_points",
+                      "emit_banner",
+                      "play_sfx",
+                      "wait_signal",
+                      "wait_ticks",
+                      "write_flag",
+                      "write_var"
+                    ]
+                  },
+                  "points": {
+                    "maximum": 100,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "sfx": {
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "side": {
+                    "enum": [
+                      "away",
+                      "home"
+                    ]
+                  },
+                  "signal": {
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "ticks": {
+                    "maximum": 600,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "title": {
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "value": {
+                    "maximum": 1000000,
+                    "minimum": -1000000,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "op"
+                ],
+                "type": "object"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          },
+          "required": [
+            "steps"
+          ],
+          "type": "object"
         }
       },
       "type": "object"

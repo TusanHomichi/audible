@@ -11,7 +11,8 @@ use audible_client::league_load::load_pack_stack;
 use audible_client::mod_runtime::{
     AudibleCommand, AudibleHookHandler, AudibleModRuntime, AudibleScriptOp, CAP_AUDIO_CUE,
     CAP_MATCH_BANNER, CAP_MATCH_SCORE, CAP_MOD_STATE_WRITE, CpuPlaycallProvider, HOOK_PLAY_END,
-    HOOK_PLAY_START, HOOK_SCORE, HOOK_SNAP, PackMatchRules, SLOT_CPU_PLAYCALL,
+    HOOK_PLAY_START, HOOK_SCORE, HOOK_SNAP, HookEmitError, PackMatchRules, SLOT_CPU_PLAYCALL,
+    SpawnScriptError,
 };
 use audible_core::{
     AudioEvent, ControlMode, CpuPlayChoice, FrameBuffer, GameScreen, GameSession, MatchEvent,
@@ -100,10 +101,29 @@ fn unoverridden_rules_preserve_bit_for_bit_vanilla_simulation_parity() {
     let loaded = load_pack_stack(&[sandbox_pack_dir()]).expect("mount sandbox");
     assert!(loaded.rules.is_empty());
 
+    // Independent pre-change golden vanilla expectations (do not defer to VanillaRules).
+    let empty_pack_rules = PackMatchRules::new(Arc::new(CompiledRules::empty()));
+    assert!((empty_pack_rules.rating_to_speed(6) - (0.095 + 0.06 * 0.085)).abs() < 1e-6);
+    assert!((empty_pack_rules.rating_to_speed(50) - (0.095 + 0.50 * 0.085)).abs() < 1e-6);
+    assert!((empty_pack_rules.rating_to_speed(100) - 0.180).abs() < 1e-6);
+    assert_eq!(empty_pack_rules.break_tackle_chance(48, 32, false), 16);
+    assert_eq!(empty_pack_rules.break_tackle_chance(48, 32, true), 30);
+    assert_eq!(empty_pack_rules.break_tackle_chance(100, 0, true), 48);
+    assert_eq!(empty_pack_rules.fumble_chance(64, 32), 4);
+    assert_eq!(empty_pack_rules.fumble_chance(32, 64), 0);
+    assert_eq!(empty_pack_rules.catch_chance(60, 80), 94);
+    assert_eq!(empty_pack_rules.catch_chance(40, 40), 64);
+    assert_eq!(empty_pack_rules.interception_chance(60), 45);
+    assert_eq!(empty_pack_rules.interception_chance(100), 58);
+    assert!((empty_pack_rules.field_goal_max_range(50) - 45.0).abs() < 1e-6);
+    assert_eq!(empty_pack_rules.score_points(ScoreKind::Touchdown), 6);
+    assert_eq!(empty_pack_rules.score_points(ScoreKind::FieldGoal), 3);
+    assert_eq!(empty_pack_rules.score_points(ScoreKind::ExtraPoint), 1);
+    assert_eq!(empty_pack_rules.score_points(ScoreKind::Safety), 2);
+
     let mut vanilla_session =
         GameSession::new(loaded.league.clone(), StartupCondition::ValidExisting);
-    let empty_pack_rules: Arc<dyn MatchRules> =
-        Arc::new(PackMatchRules::new(Arc::new(CompiledRules::empty())));
+    let empty_pack_rules: Arc<dyn MatchRules> = Arc::new(empty_pack_rules);
     let mut pack_session = GameSession::with_rules(
         loaded.league.clone(),
         StartupCondition::ValidExisting,
@@ -278,6 +298,16 @@ fn invalid_formula_and_rule_table_overrides_fail_closed_at_mount() {
             r#"{"rule_tables": {"cpu.offense_play": [{"priority": 1, "when": "down + 1", "value": "\"pass\""}]}}"#,
             "bad-when-type",
         ),
+        (
+            "bad-static-cpu-action",
+            r#"{"rule_tables": {"cpu.offense_play": [{"id": "typo", "priority": 1, "value": "\"turbo_blitz\""}]}}"#,
+            "turbo_blitz",
+        ),
+        (
+            "mutating-observe-hook",
+            r#"{"hooks": {"bad_obs": {"hook": "match.on_play_start", "phase": "observe", "command": "set_flag", "key": "mutating-observe-hook:x", "flag": true}}}"#,
+            "read-only",
+        ),
     ];
 
     for (id, rules_json, expected_blame) in cases {
@@ -343,7 +373,7 @@ fn cross_file_formula_conflicts_require_explicit_load_after_ordering() {
     );
     let loaded =
         load_pack_stack(&[base_dir, mod_a, mod_b_ordered]).expect("ordered overlays mount cleanly");
-    assert_eq!(loaded.rules.eval_speed_milli(50), Some(310));
+    assert_eq!(loaded.rules.eval_speed_milli(50), Ok(Some(310)));
 }
 
 #[test]
@@ -459,11 +489,13 @@ fn runtime_hooks_providers_and_capability_gated_commands_enforce_order_and_isola
     .expect("order graph");
 
     let trace: Arc<Mutex<Vec<&'static str>>> = Arc::new(Mutex::new(Vec::new()));
-    let foreign_err: Arc<Mutex<Option<CommandError>>> = Arc::new(Mutex::new(None));
-    let missing_cap_err: Arc<Mutex<Option<CommandError>>> = Arc::new(Mutex::new(None));
+    let observe_emit_err: Arc<Mutex<Option<HookEmitError>>> = Arc::new(Mutex::new(None));
+    let foreign_err: Arc<Mutex<Option<HookEmitError>>> = Arc::new(Mutex::new(None));
+    let missing_cap_err: Arc<Mutex<Option<HookEmitError>>> = Arc::new(Mutex::new(None));
 
     let mut hb2 = HookRegistry::builder();
     let t_obs = Arc::clone(&trace);
+    let obs_err = Arc::clone(&observe_emit_err);
     hb2.register(
         play_start.clone(),
         HookMeta {
@@ -475,6 +507,29 @@ fn runtime_hooks_providers_and_capability_gated_commands_enforce_order_and_isola
         },
         AudibleHookHandler(Arc::new(move |_, ctx| {
             t_obs.lock().unwrap().push("observe:a");
+            assert_eq!(ctx.phase(), HookPhase::Observe);
+            assert_eq!(ctx.owner().as_str(), "mod-a");
+            // Observe is strictly read-only: emitting a command MUST fail!
+            *obs_err.lock().unwrap() = ctx
+                .emit(AudibleCommand::SetFlag {
+                    key: "mod-a:illegal_observe_write".to_owned(),
+                    value: true,
+                })
+                .err();
+        })),
+    );
+    let t_bef = Arc::clone(&trace);
+    hb2.register(
+        play_start.clone(),
+        HookMeta {
+            layer: 1,
+            pack: PackId::new("mod-a").unwrap(),
+            handler_id: "a_before".to_owned(),
+            phase: HookPhase::Before,
+            priority: 10,
+        },
+        AudibleHookHandler(Arc::new(move |_, ctx| {
+            t_bef.lock().unwrap().push("before:a");
             ctx.emit(AudibleCommand::SetFlag {
                 key: "mod-a:play_started".to_owned(),
                 value: true,
@@ -592,11 +647,20 @@ fn runtime_hooks_providers_and_capability_gated_commands_enforce_order_and_isola
         }
     }
     assert!(saw_hook, "expected match.on_play_start hook to fire");
-    assert_eq!(*trace.lock().unwrap(), vec!["observe:a", "replace:b"]);
+    assert_eq!(
+        *trace.lock().unwrap(),
+        vec!["observe:a", "before:a", "replace:b"]
+    );
+    assert_eq!(
+        *observe_emit_err.lock().unwrap(),
+        Some(HookEmitError::ObservePhaseForbidden)
+    );
     assert!(
         matches!(
             *foreign_err.lock().unwrap(),
-            Some(CommandError::ForeignNamespace { .. })
+            Some(HookEmitError::Command(
+                CommandError::ForeignNamespace { .. }
+            ))
         ),
         "expected ForeignNamespace, got: {:?}",
         *foreign_err.lock().unwrap()
@@ -604,7 +668,9 @@ fn runtime_hooks_providers_and_capability_gated_commands_enforce_order_and_isola
     assert!(
         matches!(
             *missing_cap_err.lock().unwrap(),
-            Some(CommandError::MissingCapability { .. })
+            Some(HookEmitError::Command(
+                CommandError::MissingCapability { .. }
+            ))
         ),
         "expected MissingCapability, got: {:?}",
         *missing_cap_err.lock().unwrap()
@@ -720,6 +786,16 @@ fn kit_script_coroutines_run_across_ticks_with_authoritative_isolation() {
             Instr::WriteFlag("mod-a:script_armed".to_owned()),
             Instr::Halt,
         ],
+    ));
+
+    // Spawning a script with mismatched (layer, owner) MUST be rejected!
+    let spoof_owner_err = host
+        .mod_runtime_mut()
+        .spawn_script(2, PackId::new("mod-a").unwrap(), Arc::clone(&prog_b_spoof))
+        .expect_err("mismatched layer/owner must be rejected");
+    assert!(matches!(
+        spoof_owner_err,
+        SpawnScriptError::InvalidOwner { layer: 2, .. }
     ));
 
     host.mod_runtime_mut()

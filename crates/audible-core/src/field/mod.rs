@@ -450,6 +450,8 @@ pub struct MatchState {
     rules: Arc<dyn MatchRules>,
     /// Match lifecycle events emitted since the last drain.
     events: Vec<MatchEvent>,
+    /// Non-intrusive mod banner HUD overlay (`title`, `detail`, remaining unpaused ticks).
+    mod_banner: Option<(String, String, u16)>,
 }
 
 impl MatchState {
@@ -530,6 +532,7 @@ impl MatchState {
             frame: 0,
             rules,
             events: Vec::new(),
+            mod_banner: None,
         };
         m.spawn_kickoff_formation(first_kicker);
         m
@@ -551,21 +554,19 @@ impl MatchState {
         stats.quarter_points[q] = stats.quarter_points[q].saturating_add(points);
     }
 
-    /// Displays a transient mod banner returning to the play-call phase when
-    /// currently between plays (`PlayCall` or `Banner`).
+    /// Displays a non-intrusive mod banner HUD overlay without altering
+    /// [`Self::phase`], pause handling, play selections, or RNG state.
     pub fn show_mod_banner(&mut self, title: &str, detail: &str, ticks: u16) -> bool {
-        let next = match &self.phase {
-            MatchPhase::PlayCall { .. } => PostBannerAction::PlayCall,
-            MatchPhase::Banner { next, .. } => *next,
-            _ => return false,
-        };
-        self.phase = MatchPhase::Banner {
-            title: title.to_owned(),
-            detail: detail.to_owned(),
-            timer: ticks.max(1),
-            next,
-        };
+        self.mod_banner = Some((title.to_owned(), detail.to_owned(), ticks.max(1)));
         true
+    }
+
+    /// Returns the active non-intrusive mod banner overlay `(title, detail, remaining_ticks)`, if any.
+    #[must_use]
+    pub fn mod_banner(&self) -> Option<(&str, &str, u16)> {
+        self.mod_banner
+            .as_ref()
+            .map(|(title, detail, ticks)| (title.as_str(), detail.as_str(), *ticks))
     }
 
     /// Returns whether the match has reached [`MatchPhase::FinalScore`].
@@ -714,6 +715,13 @@ impl MatchState {
         }
         if self.paused {
             return;
+        }
+        if let Some((_, _, ref mut ticks)) = self.mod_banner {
+            if *ticks <= 1 {
+                self.mod_banner = None;
+            } else {
+                *ticks -= 1;
+            }
         }
 
         let phase = self.phase.clone();

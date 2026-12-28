@@ -29,6 +29,12 @@ impl MatchState {
         } = self.phase
         {
             self.render_play_call(fb, offense, cursor, defense_call);
+            self.render_mod_banner(fb);
+            if self.paused {
+                fb.draw_rounded_box(76, 100, 104, 36, nes_color(0x0F), nes_color(0x30));
+                fb.draw_text_centered(110, "PAUSED", nes_color(0x28));
+                fb.draw_text_centered(122, "START TO RESUME", nes_color(0x30));
+            }
             return;
         }
 
@@ -130,10 +136,20 @@ impl MatchState {
             _ => {}
         }
 
+        self.render_mod_banner(fb);
+
         if self.paused {
             fb.draw_rounded_box(76, 100, 104, 36, nes_color(0x0F), nes_color(0x30));
             fb.draw_text_centered(110, "PAUSED", nes_color(0x28));
             fb.draw_text_centered(122, "START TO RESUME", nes_color(0x30));
+        }
+    }
+
+    fn render_mod_banner(&self, fb: &mut FrameBuffer) {
+        if let Some((title, detail, _)) = &self.mod_banner {
+            fb.draw_rounded_box(24, 52, 208, 30, nes_color(0x0F), nes_color(0x21));
+            fb.draw_text_centered(58, title, nes_color(0x28));
+            fb.draw_text_centered(70, detail, nes_color(0x30));
         }
     }
 

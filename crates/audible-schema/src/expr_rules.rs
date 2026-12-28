@@ -1,33 +1,43 @@
-//! Declarative gameplay formula and rule-table compilation via `kit-expr`.
+//! Declarative gameplay formula, rule-table, hook, and script compilation via
+//! `kit-expr`.
 //!
 //! Packs can place optional `rules/*.json` files (root `rules/<name>.json` or
 //! overlay `patches/rules/<name>.json`) declaring overrides for Audible's
-//! registered gameplay formula slots and ordered CPU play-calling rule tables.
+//! registered gameplay formula slots, ordered CPU play-calling rule tables,
+//! declarative match hooks, and bounded coroutine scripts.
 //!
-//! - Every expression and rule table is compiled and type-checked at mount
-//!   time ([`RulesExprValidator`]), failing closed with pack + JSON pointer
-//!   diagnostics on any unknown slot, syntax error, or type mismatch.
-//! - Cross-file claims on the same formula slot or rule table are classified
-//!   through [`Content::classify_semantic_resources`], rejecting unordered
-//!   overlay conflicts unless ordered with `requires` / `load_after` /
-//!   `load_before`.
-//! - Unoverridden slots remain `None` so gameplay runs compiled Rust defaults
-//!   bit-for-bit identically.
+//! - Every expression, rule table, hook, and script is validated at mount time
+//!   ([`RulesExprValidator`]), failing closed with pack + JSON pointer
+//!   diagnostics on any unknown slot, syntax error, type mismatch, or invalid
+//!   static CPU play action.
+//! - Per-slot provenance queries `kit-pack`'s write [`kit_pack::provenance::Ledger`]
+//!   at `/formulas/<slot>`, `/rule_tables/<table>`, `/hooks/<id>`, and
+//!   `/scripts/<id>` so patching one formula in a shared file never steals
+//!   provenance of untouched sibling formulas, and cross-file conflicts are
+//!   classified through [`Content::classify_semantic_resources`].
+//! - Unoverridden slots return `Ok(None)` so gameplay runs compiled Rust
+//!   defaults bit-for-bit identically, while runtime evaluation faults return
+//!   `Err(EvalError)` so hosts can surface diagnostics cleanly.
 
 use std::collections::BTreeMap;
 
+use crate::expr_decl::{
+    RawHookSpec, RawScriptSpec, extract_hooks, extract_scripts, hook_when_signature,
+};
 use crate::finding::Finding as SchemaFinding;
 use crate::spec::{RULES_DIR, RULES_DOC};
 use kit_diag::JsonPointer;
 use kit_expr::{
-    CompileLimits, CompiledOverrides, CompiledRuleTable, EvalBudget, FormulaCatalog, HostRegistry,
-    NoHost, RuleEntry, RuleTableLimits, Signature, Val, ValTy, eval,
+    CompileLimits, CompiledOverrides, CompiledRuleTable, EvalBudget, EvalError, FormulaCatalog,
+    HostRegistry, NoHost, RuleEntry, RuleTableLimits, Signature, Val, ValTy, compile, eval,
 };
 use kit_pack::error::Seg;
 use kit_pack::key::Key;
 use kit_pack::loader::{Content, FileRole, Finding as PackFinding, Rule, RuleCx, SemanticClaim};
 use kit_pack::node::Node;
 use serde_json::Value;
+
+pub use crate::expr_decl::{DeclaredCommand, DeclaredHook, DeclaredScript, DeclaredScriptStep};
 
 /// Formula slot: `(rating: int) -> int` returning player speed in milli-yards/tick
 /// (`180` = `0.180` yds/tick; vanilla: `95 + clamp(rating, 6, 100) * 85 / 100`).
@@ -53,6 +63,9 @@ pub const SLOT_SCORE_POINTS: &str = "score.points";
 /// Ordered rule-table slot: `(down: int, yards_to_go: int, dist_to_goal: int, pass_bias: int) -> str`
 /// returning `"run"`, `"pass"`, `"punt"`, `"field_goal"`, or `"default"`.
 pub const TABLE_CPU_OFFENSE_PLAY: &str = "cpu.offense_play";
+
+/// Valid string action tags returned by [`TABLE_CPU_OFFENSE_PLAY`].
+pub const VALID_CPU_OFFENSE_ACTIONS: [&str; 5] = ["run", "pass", "punt", "field_goal", "default"];
 
 /// Returns Audible's typed [`FormulaCatalog`] declaring every formula slot
 /// packs may override in `rules/*.json`.
@@ -181,8 +194,29 @@ fn extract_rule_tables(node: &Node) -> BTreeMap<String, Vec<RuleEntry>> {
     out
 }
 
+fn validate_static_cpu_actions(entries: &[RuleEntry], table_id: &str, out: &mut Vec<PackFinding>) {
+    for entry in entries {
+        if let Ok(lit) = serde_json::from_str::<String>(entry.value.trim())
+            && !VALID_CPU_OFFENSE_ACTIONS.contains(&lit.as_str())
+        {
+            out.push(PackFinding {
+                at: vec![
+                    Seg::Field("rule_tables".to_owned()),
+                    Seg::Key(Key::str(table_id)),
+                ],
+                message: format!(
+                    "unknown CPU offense action `{lit}` in rule `{}` (expected one of {})",
+                    entry.id.as_deref().unwrap_or("<unnamed>"),
+                    VALID_CPU_OFFENSE_ACTIONS.join(", ")
+                ),
+            });
+        }
+    }
+}
+
 /// Mount-time `kit-pack` validation rule compiling every `rules/*.json`
-/// document against Audible's [`formula_catalog`] and registered rule tables.
+/// document against Audible's [`formula_catalog`], registered rule tables,
+/// declarative hooks, and declarative coroutine scripts.
 #[derive(Debug, Default)]
 pub(crate) struct RulesExprValidator;
 
@@ -238,18 +272,54 @@ impl Rule for RulesExprValidator {
                         message: err.to_string(),
                     });
                 }
+            } else {
+                validate_static_cpu_actions(&entries, &table_id, &mut findings);
             }
         }
+        let (_, hook_findings) = extract_hooks(cx.node);
+        findings.extend(hook_findings);
+        let (_, script_findings) = extract_scripts(cx.node);
+        findings.extend(script_findings);
         findings
     }
 }
 
-/// Compiled gameplay formulas and rule tables resolved from mounted `rules/*.json`
-/// documents in a pack stack.
+enum ClaimPayload {
+    Formula(String, String),
+    RuleTable(String, Vec<RuleEntry>),
+    Hook(String, RawHookSpec),
+    Script(String, RawScriptSpec),
+}
+
+/// Computes the exact load-order layer that determined `(doc_name, section, key)`
+/// using `kit-pack`'s per-path write ledger so unrelated patches to sibling keys
+/// in the same `rules/*.json` file never steal provenance.
+fn slot_owner_layer(
+    content: &Content,
+    doc_name: &str,
+    section: &str,
+    key: &str,
+    doc_base_layer: usize,
+) -> usize {
+    let path = [
+        Seg::Doc(doc_name.to_owned()),
+        Seg::Field(section.to_owned()),
+        Seg::Key(Key::str(key)),
+    ];
+    content
+        .ledger()
+        .and_then(|ledger| ledger.last_writer_within(&path))
+        .map_or(doc_base_layer, |mod_ix| (mod_ix as usize) + 1)
+}
+
+/// Compiled gameplay formulas, rule tables, declarative hooks, and declarative
+/// scripts resolved from mounted `rules/*.json` documents in a pack stack.
 #[derive(Debug, Clone)]
 pub struct CompiledRules {
     formulas: CompiledOverrides,
     cpu_offense_play: Option<CompiledRuleTable>,
+    hooks: Vec<DeclaredHook>,
+    scripts: Vec<DeclaredScript>,
     budget: EvalBudget,
 }
 
@@ -270,11 +340,13 @@ impl CompiledRules {
         Self {
             formulas,
             cpu_offense_play: None,
+            hooks: Vec::new(),
+            scripts: Vec::new(),
             budget: EvalBudget::default(),
         }
     }
 
-    /// Returns `true` when no pack supplied any formula or rule-table override.
+    /// Returns `true` when no pack supplied any gameplay formula or rule-table override.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.formulas.is_empty() && self.cpu_offense_play.is_none()
@@ -292,67 +364,107 @@ impl CompiledRules {
         self.cpu_offense_play.is_some()
     }
 
+    /// Validated declarative hooks sourced from mounted `rules/*.json` files.
+    #[must_use]
+    pub fn hooks(&self) -> &[DeclaredHook] {
+        &self.hooks
+    }
+
+    /// Validated declarative coroutine scripts sourced from mounted `rules/*.json` files.
+    #[must_use]
+    pub fn scripts(&self) -> &[DeclaredScript] {
+        &self.scripts
+    }
+
     /// Compiles and resolves all mounted `rules/*.json` documents from `content`,
-    /// rejecting cross-file unordered overlay conflicts via
+    /// attributing each formula/table/hook/script slot to its exact writing layer
+    /// via `content.ledger()` and classifying cross-file conflicts via
     /// [`Content::classify_semantic_resources`].
     ///
     /// # Errors
     ///
     /// Returns [`SchemaFinding`]s if two unordered overlays claim the same
-    /// formula slot or rule table across distinct `rules/*.json` files, or if
-    /// compilation fails.
+    /// semantic resource across distinct `rules/*.json` files or if compilation
+    /// fails.
     pub fn compile_from_content(content: &Content) -> Result<Self, Vec<SchemaFinding>> {
-        let mut doc_layers: BTreeMap<String, (usize, String)> = BTreeMap::new();
+        let mut doc_base_layers: BTreeMap<String, usize> = BTreeMap::new();
+        let mut doc_layer_sources: BTreeMap<(String, usize), String> = BTreeMap::new();
         for (layer_idx, pack) in content.packs.iter().enumerate() {
             for file in &pack.files {
                 if matches!(file.role, FileRole::Doc | FileRole::Patch | FileRole::Added)
                     && file.target.strip_dir(RULES_DIR).is_some()
                     && file.target.extension() == Some("json")
                 {
-                    doc_layers.insert(
-                        file.target.as_str().to_owned(),
-                        (layer_idx, file.path.as_str().to_owned()),
-                    );
+                    let doc_name = file.target.as_str().to_owned();
+                    doc_layer_sources
+                        .insert((doc_name.clone(), layer_idx), file.path.as_str().to_owned());
+                    doc_base_layers.entry(doc_name).or_insert(layer_idx);
                 }
             }
         }
-        if doc_layers.is_empty() {
+        if doc_base_layers.is_empty() {
             return Ok(Self::empty());
         }
 
         let mut claims: Vec<SemanticClaim> = Vec::new();
-        let mut formula_payloads: Vec<(String, String)> = Vec::new();
-        let mut table_payloads: Vec<(String, Vec<RuleEntry>)> = Vec::new();
-        let mut claim_is_table: Vec<(bool, usize)> = Vec::new();
+        let mut payloads: Vec<ClaimPayload> = Vec::new();
+        let source_for = |doc_name: &str, layer_idx: usize| -> String {
+            doc_layer_sources
+                .get(&(doc_name.to_owned(), layer_idx))
+                .cloned()
+                .unwrap_or_else(|| doc_name.to_owned())
+        };
 
-        for (doc_name, (layer_idx, source_path)) in &doc_layers {
+        for (doc_name, &base_layer) in &doc_base_layers {
             let Some(node) = content.get(doc_name) else {
                 continue;
             };
             for (slot, expr) in extract_formulas(node) {
-                let resource = format!("formula:{slot}");
+                let owner_layer =
+                    slot_owner_layer(content, doc_name, "formulas", &slot, base_layer);
                 claims.push(SemanticClaim::from_bytes(
-                    resource,
-                    *layer_idx,
-                    source_path.as_str(),
+                    format!("formula:{slot}"),
+                    owner_layer,
+                    source_for(doc_name, owner_layer),
                     expr.as_bytes(),
                 ));
-                let idx = formula_payloads.len();
-                formula_payloads.push((slot, expr));
-                claim_is_table.push((false, idx));
+                payloads.push(ClaimPayload::Formula(slot, expr));
             }
             for (table_id, entries) in extract_rule_tables(node) {
-                let resource = format!("rule_table:{table_id}");
+                let owner_layer =
+                    slot_owner_layer(content, doc_name, "rule_tables", &table_id, base_layer);
                 let canonical = serde_json::to_vec(&entries).unwrap_or_default();
                 claims.push(SemanticClaim::from_bytes(
-                    resource,
-                    *layer_idx,
-                    source_path.as_str(),
+                    format!("rule_table:{table_id}"),
+                    owner_layer,
+                    source_for(doc_name, owner_layer),
                     &canonical,
                 ));
-                let idx = table_payloads.len();
-                table_payloads.push((table_id, entries));
-                claim_is_table.push((true, idx));
+                payloads.push(ClaimPayload::RuleTable(table_id, entries));
+            }
+            let (raw_hooks, _) = extract_hooks(node);
+            for (hook_key, spec) in raw_hooks {
+                let owner_layer =
+                    slot_owner_layer(content, doc_name, "hooks", &hook_key, base_layer);
+                claims.push(SemanticClaim::from_bytes(
+                    format!("hook:{hook_key}"),
+                    owner_layer,
+                    source_for(doc_name, owner_layer),
+                    &spec.canonical_bytes,
+                ));
+                payloads.push(ClaimPayload::Hook(hook_key, spec));
+            }
+            let (raw_scripts, _) = extract_scripts(node);
+            for (script_key, spec) in raw_scripts {
+                let owner_layer =
+                    slot_owner_layer(content, doc_name, "scripts", &script_key, base_layer);
+                claims.push(SemanticClaim::from_bytes(
+                    format!("script:{script_key}"),
+                    owner_layer,
+                    source_for(doc_name, owner_layer),
+                    &spec.canonical_bytes,
+                ));
+                payloads.push(ClaimPayload::Script(script_key, spec));
             }
         }
 
@@ -368,23 +480,63 @@ impl CompiledRules {
 
         let mut winning_formulas = BTreeMap::new();
         let mut winning_cpu_entries: Option<Vec<RuleEntry>> = None;
+        let mut declared_hooks = Vec::new();
+        let mut declared_scripts = Vec::new();
 
         for winner in resolution.winners.values() {
-            let (is_table, payload_idx) = claim_is_table[winner.claim_index];
-            if is_table {
-                let (ref table_id, ref entries) = table_payloads[payload_idx];
-                if table_id == TABLE_CPU_OFFENSE_PLAY {
-                    winning_cpu_entries = Some(entries.clone());
-                } else {
-                    return Err(vec![SchemaFinding::new(
-                        RULES_DIR,
-                        JsonPointer::root(),
-                        format!("unknown rule table `{table_id}`"),
-                    )]);
+            match &payloads[winner.claim_index] {
+                ClaimPayload::Formula(slot, expr) => {
+                    winning_formulas.insert(slot.clone(), expr.clone());
                 }
-            } else {
-                let (ref slot, ref expr) = formula_payloads[payload_idx];
-                winning_formulas.insert(slot.clone(), expr.clone());
+                ClaimPayload::RuleTable(table_id, entries) => {
+                    if table_id == TABLE_CPU_OFFENSE_PLAY {
+                        winning_cpu_entries = Some(entries.clone());
+                    } else {
+                        return Err(vec![SchemaFinding::new(
+                            RULES_DIR,
+                            JsonPointer::root(),
+                            format!("unknown rule table `{table_id}`"),
+                        )]);
+                    }
+                }
+                ClaimPayload::Hook(id, spec) => {
+                    let when = match &spec.when_src {
+                        Some(src) => Some(
+                            compile(
+                                src,
+                                &hook_when_signature(&spec.hook),
+                                &HostRegistry::new(),
+                                &CompileLimits::default(),
+                            )
+                            .map_err(|err| {
+                                vec![SchemaFinding::new(
+                                    RULES_DIR,
+                                    JsonPointer::root(),
+                                    err.to_string(),
+                                )]
+                            })?,
+                        ),
+                        None => None,
+                    };
+                    declared_hooks.push(DeclaredHook {
+                        layer: winner.layer,
+                        pack: winner.pack.clone(),
+                        id: id.clone(),
+                        hook: spec.hook.clone(),
+                        phase: spec.phase.clone(),
+                        priority: spec.priority,
+                        when,
+                        command: spec.command.clone(),
+                    });
+                }
+                ClaimPayload::Script(id, spec) => {
+                    declared_scripts.push(DeclaredScript {
+                        layer: winner.layer,
+                        pack: winner.pack.clone(),
+                        id: id.clone(),
+                        steps: spec.steps.clone(),
+                    });
+                }
             }
         }
 
@@ -419,29 +571,40 @@ impl CompiledRules {
         Ok(Self {
             formulas,
             cpu_offense_play,
+            hooks: declared_hooks,
+            scripts: declared_scripts,
             budget: EvalBudget::default(),
         })
     }
 
-    fn eval_int(&self, slot: &str, args: &[Val]) -> Option<i64> {
-        let prog = self.formulas.get(slot)?;
-        eval(prog, args, self.budget).ok()?.as_int()
+    fn eval_int(&self, slot: &str, args: &[Val]) -> Result<Option<i64>, EvalError> {
+        let Some(prog) = self.formulas.get(slot) else {
+            return Ok(None);
+        };
+        let val = eval(prog, args, self.budget)?;
+        Ok(val.as_int())
     }
 
-    /// Evaluates [`SLOT_RATING_TO_SPEED_MILLI`], returning `None` if unoverridden.
-    #[must_use]
-    pub fn eval_speed_milli(&self, rating: u8) -> Option<i64> {
+    /// Evaluates [`SLOT_RATING_TO_SPEED_MILLI`], returning `Ok(None)` if unoverridden.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EvalError`] if the overridden expression faults at runtime.
+    pub fn eval_speed_milli(&self, rating: u8) -> Result<Option<i64>, EvalError> {
         self.eval_int(SLOT_RATING_TO_SPEED_MILLI, &[Val::Int(i64::from(rating))])
     }
 
-    /// Evaluates [`SLOT_BREAK_TACKLE_CHANCE`], returning `None` if unoverridden.
-    #[must_use]
+    /// Evaluates [`SLOT_BREAK_TACKLE_CHANCE`], returning `Ok(None)` if unoverridden.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EvalError`] if the overridden expression faults at runtime.
     pub fn eval_break_tackle_chance(
         &self,
         carrier_power: u8,
         def_hit: u8,
         stiff_arm: bool,
-    ) -> Option<i64> {
+    ) -> Result<Option<i64>, EvalError> {
         self.eval_int(
             SLOT_BREAK_TACKLE_CHANCE,
             &[
@@ -452,9 +615,16 @@ impl CompiledRules {
         )
     }
 
-    /// Evaluates [`SLOT_FUMBLE_CHANCE`], returning `None` if unoverridden.
-    #[must_use]
-    pub fn eval_fumble_chance(&self, def_hit: u8, carrier_control: u8) -> Option<i64> {
+    /// Evaluates [`SLOT_FUMBLE_CHANCE`], returning `Ok(None)` if unoverridden.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EvalError`] if the overridden expression faults at runtime.
+    pub fn eval_fumble_chance(
+        &self,
+        def_hit: u8,
+        carrier_control: u8,
+    ) -> Result<Option<i64>, EvalError> {
         self.eval_int(
             SLOT_FUMBLE_CHANCE,
             &[
@@ -464,9 +634,16 @@ impl CompiledRules {
         )
     }
 
-    /// Evaluates [`SLOT_CATCH_CHANCE`], returning `None` if unoverridden.
-    #[must_use]
-    pub fn eval_catch_chance(&self, qb_accuracy: u8, receiver_skill: u8) -> Option<i64> {
+    /// Evaluates [`SLOT_CATCH_CHANCE`], returning `Ok(None)` if unoverridden.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EvalError`] if the overridden expression faults at runtime.
+    pub fn eval_catch_chance(
+        &self,
+        qb_accuracy: u8,
+        receiver_skill: u8,
+    ) -> Result<Option<i64>, EvalError> {
         self.eval_int(
             SLOT_CATCH_CHANCE,
             &[
@@ -476,50 +653,65 @@ impl CompiledRules {
         )
     }
 
-    /// Evaluates [`SLOT_INTERCEPTION_CHANCE`], returning `None` if unoverridden.
-    #[must_use]
-    pub fn eval_interception_chance(&self, def_int: u8) -> Option<i64> {
+    /// Evaluates [`SLOT_INTERCEPTION_CHANCE`], returning `Ok(None)` if unoverridden.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EvalError`] if the overridden expression faults at runtime.
+    pub fn eval_interception_chance(&self, def_int: u8) -> Result<Option<i64>, EvalError> {
         self.eval_int(SLOT_INTERCEPTION_CHANCE, &[Val::Int(i64::from(def_int))])
     }
 
-    /// Evaluates [`SLOT_FG_MAX_RANGE_TENTHS`], returning `None` if unoverridden.
-    #[must_use]
-    pub fn eval_fg_max_range_tenths(&self, kicking_ability: u8) -> Option<i64> {
+    /// Evaluates [`SLOT_FG_MAX_RANGE_TENTHS`], returning `Ok(None)` if unoverridden.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EvalError`] if the overridden expression faults at runtime.
+    pub fn eval_fg_max_range_tenths(&self, kicking_ability: u8) -> Result<Option<i64>, EvalError> {
         self.eval_int(
             SLOT_FG_MAX_RANGE_TENTHS,
             &[Val::Int(i64::from(kicking_ability))],
         )
     }
 
-    /// Evaluates [`SLOT_SCORE_POINTS`], returning `None` if unoverridden.
-    #[must_use]
-    pub fn eval_score_points(&self, kind: &str) -> Option<i64> {
+    /// Evaluates [`SLOT_SCORE_POINTS`], returning `Ok(None)` if unoverridden.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EvalError`] if the overridden expression faults at runtime.
+    pub fn eval_score_points(&self, kind: &str) -> Result<Option<i64>, EvalError> {
         self.eval_int(SLOT_SCORE_POINTS, &[Val::Str(kind.to_owned())])
     }
 
     /// Evaluates [`TABLE_CPU_OFFENSE_PLAY`], returning the winning rule's action
     /// string (`"run"`, `"pass"`, `"punt"`, `"field_goal"`, or `"default"`).
-    #[must_use]
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EvalError`] if a rule predicate or value faults at runtime.
     pub fn eval_cpu_offense_play(
         &self,
         down: u8,
         yards_to_go: i32,
         dist_to_goal: i32,
         pass_bias: u8,
-    ) -> Option<String> {
-        let table = self.cpu_offense_play.as_ref()?;
-        let (_, val) = table
-            .eval_first(
-                &[
-                    Val::Int(i64::from(down)),
-                    Val::Int(i64::from(yards_to_go)),
-                    Val::Int(i64::from(dist_to_goal)),
-                    Val::Int(i64::from(pass_bias)),
-                ],
-                &mut NoHost,
-                self.budget,
-            )
-            .ok()??;
-        val.as_str().map(str::to_owned)
+    ) -> Result<Option<String>, EvalError> {
+        let Some(table) = self.cpu_offense_play.as_ref() else {
+            return Ok(None);
+        };
+        let Some((_, val)) = table.eval_first(
+            &[
+                Val::Int(i64::from(down)),
+                Val::Int(i64::from(yards_to_go)),
+                Val::Int(i64::from(dist_to_goal)),
+                Val::Int(i64::from(pass_bias)),
+            ],
+            &mut NoHost,
+            self.budget,
+        )?
+        else {
+            return Ok(None);
+        };
+        Ok(val.as_str().map(str::to_owned))
     }
 }

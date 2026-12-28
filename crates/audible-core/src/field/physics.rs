@@ -799,8 +799,8 @@ impl MatchState {
     fn add_points(&mut self, side: TeamSide, kind: ScoreKind, pts: u16) {
         let q = usize::from(self.quarter.saturating_sub(1)).min(4);
         let stats = self.stats_mut(side);
-        stats.score += pts;
-        stats.quarter_points[q] += pts;
+        stats.score = stats.score.saturating_add(pts);
+        stats.quarter_points[q] = stats.quarter_points[q].saturating_add(pts);
         self.events.push(MatchEvent::Score {
             side,
             kind,

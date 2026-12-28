@@ -32,7 +32,7 @@ use crate::league_load::{
     LoadedLeague, audible_reserved_roots, discover_default_catalog, invalid_installed_root_error,
     load_catalog_plan, open_explicit_pack_catalog,
 };
-use crate::mod_runtime::AudibleModRuntime;
+use crate::mod_runtime::{AudibleModRuntime, PackMatchRules};
 
 /// Pixel font metadata for Audible's desktop shell overlays.
 const PIXEL_FONT_META: PixelFontMeta<'static> = PixelFontMeta {
@@ -56,6 +56,8 @@ pub struct WindowLaunchConfig {
     pub packs: Vec<PathBuf>,
     /// Optional explicit `settings.json` path (defaults to `settings.json` in CWD).
     pub settings_path: PathBuf,
+    /// Root directory for isolated save profiles and mod state sidecars (defaults to `saves`).
+    pub saves_root: PathBuf,
     /// Startup save condition for the verified [`audible_core::StartMachine`] sequence.
     pub condition: StartupCondition,
     /// Optional integer window scale override (`1..=8`).
@@ -71,6 +73,7 @@ impl Default for WindowLaunchConfig {
         Self {
             packs: Vec::new(),
             settings_path: PathBuf::from(kit_settings::SETTINGS_FILE),
+            saves_root: PathBuf::from("saves"),
             condition: StartupCondition::ValidExisting,
             scale_override: None,
             max_frames: None,
@@ -131,6 +134,7 @@ pub struct GameHostState {
     bindings: KeyBindings,
     content: Option<Content>,
     save_plan: Option<SavePlan>,
+    saves_root: PathBuf,
     stack_fingerprint: Option<StackFingerprint>,
     stack_fingerprint_error: Option<String>,
     mod_runtime: AudibleModRuntime,
@@ -162,6 +166,7 @@ impl GameHostState {
             Arc::new(VanillaRules),
             None,
             None,
+            PathBuf::from("saves"),
             None,
             None,
             AudibleModRuntime::empty(),
@@ -175,6 +180,11 @@ impl GameHostState {
     /// its precomputed save isolation [`SavePlan`], deterministic
     /// [`StackFingerprint`] (or explicit fingerprint error), compiled `kit-expr`
     /// gameplay rules, and `kit-runtime` / `kit-script` mod runtime.
+    ///
+    /// Declarative pack hooks and scripts from `rules/*.json` are installed
+    /// automatically, `HookPhase::Register` runs at startup, and the shared
+    /// provider slot and runtime diagnostics sink connect [`AudibleModRuntime`]
+    /// to [`GameSession`]'s live [`MatchRules`].
     #[must_use]
     pub fn from_loaded(
         loaded: LoadedLeague,
@@ -182,12 +192,42 @@ impl GameHostState {
         settings_store: Store<AudibleSettings>,
         max_frames: Option<NonZeroU64>,
     ) -> Self {
-        let rules = loaded.match_rules();
-        let mod_runtime = AudibleModRuntime::from_content(&loaded.content, loaded.pack_grants)
+        Self::from_loaded_with_saves_root(
+            loaded,
+            PathBuf::from("saves"),
+            condition,
+            settings_store,
+            max_frames,
+        )
+    }
+
+    /// Like [`Self::from_loaded`], binding mod-state sidecar persistence to an
+    /// explicit `saves_root` directory (isolated per [`SavePlan::scope`]).
+    #[must_use]
+    pub fn from_loaded_with_saves_root(
+        loaded: LoadedLeague,
+        saves_root: PathBuf,
+        condition: StartupCondition,
+        settings_store: Store<AudibleSettings>,
+        max_frames: Option<NonZeroU64>,
+    ) -> Self {
+        let mut mod_runtime = AudibleModRuntime::from_content(&loaded.content, loaded.pack_grants)
             .unwrap_or_else(|err| {
                 warn!("mod runtime order graph unavailable: {err}");
                 AudibleModRuntime::empty()
             });
+        if let Err(err) = mod_runtime.load_mod_state(&saves_root, &loaded.save_plan) {
+            warn!("failed to load persisted mod state: {err}");
+        }
+        if let Err(err) = mod_runtime.install_declared_rules(&loaded.rules) {
+            warn!("failed to install declarative pack hooks/scripts: {err}");
+        }
+        let rules: Arc<dyn MatchRules> = Arc::new(
+            PackMatchRules::new(Arc::new(loaded.rules)).with_shared_runtime(
+                mod_runtime.shared_cpu_playcall(),
+                mod_runtime.shared_rule_diagnostics(),
+            ),
+        );
         let (stack_fingerprint, stack_fingerprint_error) = match loaded.stack_fingerprint {
             Ok(fp) => (Some(fp), None),
             Err(err) => {
@@ -200,6 +240,7 @@ impl GameHostState {
             rules,
             Some(loaded.content),
             Some(loaded.save_plan),
+            saves_root,
             stack_fingerprint,
             stack_fingerprint_error,
             mod_runtime,
@@ -215,6 +256,7 @@ impl GameHostState {
         rules: Arc<dyn MatchRules>,
         content: Option<Content>,
         save_plan: Option<SavePlan>,
+        saves_root: PathBuf,
         stack_fingerprint: Option<StackFingerprint>,
         stack_fingerprint_error: Option<String>,
         mod_runtime: AudibleModRuntime,
@@ -233,6 +275,7 @@ impl GameHostState {
             bindings: KeyBindings::default(),
             content,
             save_plan,
+            saves_root,
             stack_fingerprint,
             stack_fingerprint_error,
             mod_runtime,
@@ -257,6 +300,31 @@ impl GameHostState {
     /// Returns mutable access to the live [`AudibleModRuntime`].
     pub fn mod_runtime_mut(&mut self) -> &mut AudibleModRuntime {
         &mut self.mod_runtime
+    }
+
+    /// Advances the host's [`GameSession`] by one 60 Hz frame for `pad` and
+    /// ticks [`AudibleModRuntime`] (dispatching hooks, scripts, and commands).
+    pub fn step_and_tick(&mut self, pad: audible_core::Pad) {
+        self.session.step(pad);
+        self.mod_runtime.on_tick(&mut self.session);
+        self.fixed_steps = self.fixed_steps.wrapping_add(1);
+        self.frame_dirty = true;
+    }
+
+    /// Persists dirty [`kit_state::ModStateFile`] into the active [`SavePlan`]
+    /// profile directory under [`Self::saves_root`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a diagnostic if atomic persistence fails.
+    pub fn flush_mod_state(&mut self) -> Result<(), String> {
+        let Some(ref plan) = self.save_plan else {
+            return Ok(());
+        };
+        if !self.mod_runtime.is_mod_state_dirty() {
+            return Ok(());
+        }
+        self.mod_runtime.save_mod_state(&self.saves_root, plan)
     }
 
     /// Returns the live [`GameSession`].
@@ -307,9 +375,13 @@ impl GameHostState {
         self.framebuffer.as_rgb24()
     }
 
-    /// Flushes dirty settings to disk via `kit-settings`.
+    /// Flushes dirty settings to disk via `kit-settings` and persists any
+    /// dirty mod state sidecar to the isolated save profile.
     pub fn flush_settings(&mut self) {
         let _ = self.settings_store.save_if_dirty();
+        if let Err(err) = self.flush_mod_state() {
+            warn!("failed to persist mod state: {err}");
+        }
     }
 }
 
@@ -392,9 +464,13 @@ pub fn run_windowed(config: WindowLaunchConfig) -> Result<(), String> {
     app.add_plugins(plugins);
 
     let host_state = match loaded {
-        Some(loaded) => {
-            GameHostState::from_loaded(loaded, config.condition, settings_store, config.max_frames)
-        }
+        Some(loaded) => GameHostState::from_loaded_with_saves_root(
+            loaded,
+            config.saves_root,
+            config.condition,
+            settings_store,
+            config.max_frames,
+        ),
         None => GameHostState::new(
             LeagueData::minimal_default(),
             config.condition,

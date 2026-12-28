@@ -336,9 +336,165 @@ fn rules_doc() -> Ty {
         min_rows: 0,
         max_rows: Some(16),
     }));
+    let hook_row = strukt(vec![
+        (
+            "hook",
+            req(Ty::Enum(vec![
+                "match.on_play_end".to_owned(),
+                "match.on_play_start".to_owned(),
+                "match.on_score".to_owned(),
+                "match.on_snap".to_owned(),
+            ])),
+        ),
+        (
+            "phase",
+            req(Ty::Enum(vec![
+                "after".to_owned(),
+                "before".to_owned(),
+                "observe".to_owned(),
+                "register".to_owned(),
+                "replace".to_owned(),
+            ])),
+        ),
+        ("priority", FieldDef::opt(int(-10_000, 10_000))),
+        ("when", FieldDef::opt(expr_str())),
+        (
+            "command",
+            req(Ty::Enum(vec![
+                "award_bonus_points".to_owned(),
+                "emit_banner".to_owned(),
+                "none".to_owned(),
+                "play_sfx".to_owned(),
+                "set_flag".to_owned(),
+                "set_var".to_owned(),
+            ])),
+        ),
+        (
+            "key",
+            FieldDef::opt(Ty::Str {
+                max_chars: 128,
+                charset: None,
+            }),
+        ),
+        ("flag", FieldDef::opt(Ty::Bool)),
+        ("value", FieldDef::opt(int(-1_000_000, 1_000_000))),
+        (
+            "title",
+            FieldDef::opt(Ty::Str {
+                max_chars: 64,
+                charset: None,
+            }),
+        ),
+        (
+            "detail",
+            FieldDef::opt(Ty::Str {
+                max_chars: 64,
+                charset: None,
+            }),
+        ),
+        ("ticks", FieldDef::opt(int(1, 600))),
+        (
+            "sfx",
+            FieldDef::opt(Ty::Str {
+                max_chars: 32,
+                charset: None,
+            }),
+        ),
+        (
+            "side",
+            FieldDef::opt(Ty::Enum(vec!["away".to_owned(), "home".to_owned()])),
+        ),
+        ("points", FieldDef::opt(int(0, 100))),
+    ]);
+    let hooks = Ty::Table(Box::new(TableSpec {
+        name: None,
+        key: KeyTy::str(64),
+        encoding: Encoding::MapObject,
+        rows: Rows::Uniform(hook_row),
+        add: true,
+        delete: true,
+        min_rows: 0,
+        max_rows: Some(32),
+    }));
+    let script_step = strukt(vec![
+        (
+            "op",
+            req(Ty::Enum(vec![
+                "award_bonus_points".to_owned(),
+                "emit_banner".to_owned(),
+                "play_sfx".to_owned(),
+                "wait_signal".to_owned(),
+                "wait_ticks".to_owned(),
+                "write_flag".to_owned(),
+                "write_var".to_owned(),
+            ])),
+        ),
+        (
+            "signal",
+            FieldDef::opt(Ty::Str {
+                max_chars: 64,
+                charset: None,
+            }),
+        ),
+        ("ticks", FieldDef::opt(int(1, 600))),
+        (
+            "key",
+            FieldDef::opt(Ty::Str {
+                max_chars: 128,
+                charset: None,
+            }),
+        ),
+        ("flag", FieldDef::opt(Ty::Bool)),
+        ("value", FieldDef::opt(int(-1_000_000, 1_000_000))),
+        (
+            "title",
+            FieldDef::opt(Ty::Str {
+                max_chars: 64,
+                charset: None,
+            }),
+        ),
+        (
+            "detail",
+            FieldDef::opt(Ty::Str {
+                max_chars: 64,
+                charset: None,
+            }),
+        ),
+        (
+            "sfx",
+            FieldDef::opt(Ty::Str {
+                max_chars: 32,
+                charset: None,
+            }),
+        ),
+        (
+            "side",
+            FieldDef::opt(Ty::Enum(vec!["away".to_owned(), "home".to_owned()])),
+        ),
+        ("points", FieldDef::opt(int(0, 100))),
+    ]);
+    let script_row = strukt(vec![(
+        "steps",
+        req(Ty::List {
+            item: Box::new(script_step),
+            max_items: 32,
+        }),
+    )]);
+    let scripts = Ty::Table(Box::new(TableSpec {
+        name: None,
+        key: KeyTy::str(64),
+        encoding: Encoding::MapObject,
+        rows: Rows::Uniform(script_row),
+        add: true,
+        delete: true,
+        min_rows: 0,
+        max_rows: Some(16),
+    }));
     strukt(vec![
         ("formulas", FieldDef::opt(formulas)),
         ("rule_tables", FieldDef::opt(rule_tables)),
+        ("hooks", FieldDef::opt(hooks)),
+        ("scripts", FieldDef::opt(scripts)),
     ])
 }
 

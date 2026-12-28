@@ -196,12 +196,22 @@ impl GameSession {
         true
     }
 
-    /// Displays a transient mod banner during an active match when between plays.
+    /// Displays a non-intrusive mod banner HUD overlay during an active match
+    /// without altering match phase, pause state, or RNG.
     pub fn show_mod_banner(&mut self, title: &str, detail: &str, ticks: u16) -> bool {
         let GameScreen::Match { state, .. } = &mut self.screen else {
             return false;
         };
         state.show_mod_banner(title, detail, ticks)
+    }
+
+    /// Returns the active non-intrusive mod banner overlay `(title, detail, remaining_ticks)`, if any.
+    #[must_use]
+    pub fn mod_banner(&self) -> Option<(&str, &str, u16)> {
+        let GameScreen::Match { state, .. } = &self.screen else {
+            return None;
+        };
+        state.mod_banner()
     }
 
     fn emit_music(&mut self, track: MusicTrack) {
