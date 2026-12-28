@@ -27,8 +27,8 @@ use kit_viewport::{Scaling, Size, fit_rect, window_pixels};
 use crate::KeyBindings;
 use crate::audio;
 use crate::league_load::{
-    LoadedLeague, discover_default_catalog, invalid_installed_root_error, load_catalog_plan,
-    open_explicit_pack_catalog,
+    LoadedLeague, audible_reserved_roots, discover_default_catalog, invalid_installed_root_error,
+    load_catalog_plan, open_explicit_pack_catalog,
 };
 
 /// Pixel font metadata for Audible's desktop shell overlays.
@@ -323,7 +323,8 @@ pub fn run_windowed(config: WindowLaunchConfig) -> Result<(), String> {
             None
         } else {
             let mods = &settings_store.settings().mods;
-            let plan = catalog.plan(&[], mods.root.as_ref(), &mods.entries);
+            let reserved = audible_reserved_roots();
+            let plan = catalog.plan(&reserved, mods.root.as_ref(), &mods.entries);
             Some(load_catalog_plan(&mut catalog, &plan)?)
         };
         (loaded, settings_store)
@@ -331,7 +332,8 @@ pub fn run_windowed(config: WindowLaunchConfig) -> Result<(), String> {
         let mut catalog = open_explicit_pack_catalog(&config.packs)?;
         let scan = MigrationScan::from_catalog(&catalog);
         let settings_store = Store::<AudibleSettings>::open(&config.settings_path, &scan);
-        let plan = catalog.plan_in_order(&[]);
+        let reserved = audible_reserved_roots();
+        let plan = catalog.plan_in_order(&reserved);
         let loaded = load_catalog_plan(&mut catalog, &plan)?;
         (Some(loaded), settings_store)
     };

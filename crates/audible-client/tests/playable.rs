@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use audible_client::game_host::{GameHostState, compute_nes_viewport, step_game_session};
 use audible_client::league_load::{
-    discover_default_catalog_with_fallback, discover_pack_catalog_in, invalid_installed_root_error,
-    load_catalog_plan, load_pack_stack,
+    audible_reserved_roots, discover_default_catalog_with_fallback, discover_pack_catalog_in,
+    invalid_installed_root_error, load_catalog_plan, load_pack_stack,
 };
 use audible_client::smoke::run_pack_smoke;
 use audible_core::{GameScreen, NES_RGB_LEN, StartStage, StartupCondition};
@@ -268,7 +268,8 @@ fn catalog_discovery_plans_mods_and_feeds_migration_scan() {
     let settings_path = tmp.path().join("settings.json");
     let store = Store::<AudibleSettings>::open(&settings_path, &scan);
     let mods = &store.settings().mods;
-    let plan = catalog.plan(&[], mods.root.as_ref(), &mods.entries);
+    let reserved = audible_reserved_roots();
+    let plan = catalog.plan(&reserved, mods.root.as_ref(), &mods.entries);
     let loaded = load_catalog_plan(&mut catalog, &plan).expect("mount catalog plan");
     assert_eq!(loaded.league.year, 1992);
     assert_eq!(loaded.stack_fingerprint.as_ref().unwrap().packs.len(), 2);
@@ -411,9 +412,143 @@ fn mods_only_cwd_keeps_searching_fallback_root_and_preserves_cwd_mods() {
 
     let mut catalog = discover_default_catalog_with_fallback(&cwd, &[exe_root]);
     assert!(catalog.default_root(None).is_some());
-    let plan = catalog.plan(&[], None, &[]);
+    let reserved = audible_reserved_roots();
+    let plan = catalog.plan(&reserved, None, &[]);
     let loaded = load_catalog_plan(&mut catalog, &plan).expect("mount fallback root + cwd mod");
     assert_eq!(loaded.league.year, 1997);
+}
+
+#[test]
+fn installed_root_with_wrong_kind_or_unclaimed_file_surfaces_error() {
+    // Overlay placed at packs/base must fail installed-root validation.
+    let tmp_ov = tempfile::tempdir().expect("tempdir");
+    copy_dir_recursive(&sandbox_pack_dir(), &tmp_ov.path().join("packs/sandbox"));
+    let base_ov = tmp_ov.path().join("packs/base");
+    fs::create_dir_all(&base_ov).expect("create packs/base");
+    fs::write(
+        base_ov.join("mod.json"),
+        r#"{"schema_version":1,"id":"not-a-base","name":"Wrong Kind","version":"1.0.0","kind":"overlay"}"#,
+    )
+    .expect("write overlay manifest");
+    let cat_ov = discover_pack_catalog_in(tmp_ov.path());
+    let err_ov = invalid_installed_root_error(&cat_ov)
+        .expect("overlay at packs/base must surface an installed-root error");
+    assert!(err_ov.contains("packs/base"), "err: {err_ov}");
+    assert!(err_ov.contains("expected `base`"), "err: {err_ov}");
+
+    // Total conversion placed at packs/base must fail installed-root validation.
+    let tmp_tc = tempfile::tempdir().expect("tempdir");
+    copy_dir_recursive(&sandbox_pack_dir(), &tmp_tc.path().join("packs/sandbox"));
+    let base_tc = tmp_tc.path().join("packs/base");
+    copy_dir_recursive(&sandbox_pack_dir(), &base_tc);
+    fs::write(
+        base_tc.join("mod.json"),
+        r#"{"schema_version":1,"id":"tc-in-base","name":"TC In Base","version":"1.0.0","kind":"total_conversion"}"#,
+    )
+    .expect("write tc manifest");
+    let cat_tc = discover_pack_catalog_in(tmp_tc.path());
+    let err_tc = invalid_installed_root_error(&cat_tc)
+        .expect("total_conversion at packs/base must surface an installed-root error");
+    assert!(err_tc.contains("packs/base"), "err: {err_tc}");
+    assert!(err_tc.contains("expected `base`"), "err: {err_tc}");
+
+    // Unclaimed plain file at packs/base must fail installed-root validation.
+    let tmp_file = tempfile::tempdir().expect("tempdir");
+    copy_dir_recursive(&sandbox_pack_dir(), &tmp_file.path().join("packs/sandbox"));
+    fs::write(tmp_file.path().join("packs/base"), b"not a pack dir")
+        .expect("write plain file at packs/base");
+    let cat_file = discover_pack_catalog_in(tmp_file.path());
+    let err_file = invalid_installed_root_error(&cat_file)
+        .expect("plain file at packs/base must surface an installed-root error");
+    assert!(err_file.contains("packs/base"), "err: {err_file}");
+}
+
+#[cfg(unix)]
+#[test]
+fn unreadable_mod_in_cwd_does_not_block_fallback_root_and_preserves_incomplete_scan() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let cwd = tmp.path().join("cwd");
+    let exe_root = tmp.path().join("install");
+
+    fs::create_dir_all(cwd.join("mods")).expect("create cwd/mods");
+    symlink(
+        tmp.path().join("missing-mod-target"),
+        cwd.join("mods/broken-mod"),
+    )
+    .expect("create broken mod symlink");
+
+    copy_dir_recursive(&sandbox_pack_dir(), &exe_root.join("packs/sandbox"));
+
+    let mut catalog = discover_default_catalog_with_fallback(&cwd, &[exe_root]);
+    assert!(
+        invalid_installed_root_error(&catalog).is_none(),
+        "broken mod under cwd/mods is not an installed-root error"
+    );
+    assert!(
+        catalog.default_root(None).is_some(),
+        "fallback root must still be discovered when cwd/mods has a broken symlink"
+    );
+    let scan = MigrationScan::from_catalog(&catalog);
+    assert!(
+        scan.gap().is_some(),
+        "incomplete gap from cwd/mods must be preserved in combined catalog"
+    );
+    let reserved = audible_reserved_roots();
+    let plan = catalog.plan(&reserved, None, &[]);
+    let loaded = load_catalog_plan(&mut catalog, &plan).expect("mount fallback root");
+    assert_eq!(loaded.league.pack_name, "Audible Sandbox League");
+}
+
+#[test]
+fn explicit_pack_stack_rejects_repeated_canonical_pack_paths() {
+    let sandbox = sandbox_pack_dir();
+    let alias = sandbox.join(".");
+    let err = match load_pack_stack(&[sandbox.clone(), alias]) {
+        Ok(_) => panic!("repeated canonical pack path must be rejected"),
+        Err(err) => err,
+    };
+    assert!(
+        err.contains("more than once"),
+        "expected duplicate explicit pack path error, got: {err}"
+    );
+}
+
+#[test]
+fn overlay_claiming_reserved_base_id_is_rejected_on_sandbox_only_install() {
+    use kit_pack::resolver::{PlanError, PlanStatus};
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    copy_dir_recursive(&sandbox_pack_dir(), &tmp.path().join("packs/sandbox"));
+
+    let impostor = tmp.path().join("mods/impostor");
+    fs::create_dir_all(&impostor).expect("create impostor mod dir");
+    fs::write(
+        impostor.join("mod.json"),
+        r#"{"schema_version":1,"id":"base","name":"Impostor Base","version":"1.0.0","kind":"overlay"}"#,
+    )
+    .expect("write impostor manifest");
+
+    let mut catalog = discover_pack_catalog_in(tmp.path());
+    let reserved = audible_reserved_roots();
+    let plan = catalog.plan(&reserved, None, &[]);
+    assert_eq!(plan.status, PlanStatus::Blocked);
+    assert!(
+        plan.errors
+            .iter()
+            .any(|e| matches!(e, PlanError::DuplicateId { id, .. } if id.as_str() == "base")),
+        "expected DuplicateId for reserved `base`, got: {:?}",
+        plan.errors
+    );
+    let err = match load_catalog_plan(&mut catalog, &plan) {
+        Ok(_) => panic!("plan with reserved root id collision must fail to mount"),
+        Err(err) => err,
+    };
+    assert!(
+        err.contains("`base`"),
+        "expected error mentioning `base`, got: {err}"
+    );
 }
 
 #[cfg(unix)]

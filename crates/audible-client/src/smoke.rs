@@ -13,7 +13,8 @@ use audible_core::{
 use kit_pack::source::RelPath;
 
 use crate::league_load::{
-    discover_default_catalog, invalid_installed_root_error, load_catalog_plan, load_pack_stack,
+    audible_reserved_roots, discover_default_catalog, invalid_installed_root_error,
+    load_catalog_plan, load_pack_stack,
 };
 
 /// Structured summary of a passing headless smoke check.
@@ -94,7 +95,8 @@ pub fn run_pack_smoke_with_dump(
         if let Some(err) = invalid_installed_root_error(&catalog) {
             return Err(err);
         }
-        let plan = catalog.plan(&[], None, &[]);
+        let reserved = audible_reserved_roots();
+        let plan = catalog.plan(&reserved, None, &[]);
         load_catalog_plan(&mut catalog, &plan)?
     } else {
         load_pack_stack(packs)?
