@@ -124,8 +124,22 @@ impl AudioRouter {
         soundtrack_song: Option<u8>,
         settings: &AudioSettings,
     ) -> ResolvedMusic {
+        Self::resolve_music_with_warnings(content, track, soundtrack_song, settings).0
+    }
+
+    /// Resolves `track` like [`Self::resolve_music`] and also returns
+    /// actionable warnings for any higher-priority candidate that failed to
+    /// read, parse, or decode before falling back.
+    #[must_use]
+    pub fn resolve_music_with_warnings(
+        content: Option<&Content>,
+        track: MusicTrack,
+        soundtrack_song: Option<u8>,
+        settings: &AudioSettings,
+    ) -> (ResolvedMusic, Vec<String>) {
+        let mut warnings = Vec::new();
         let stem = track.asset_stem();
-        let resolve_nsf = || {
+        let resolve_nsf = |warnings: &mut Vec<String>| {
             content.and_then(|c| {
                 read_first_valid_nsf(
                     c,
@@ -133,22 +147,23 @@ impl AudioRouter {
                         format!("audio/music/{stem}.nsfe"),
                         format!("audio/music/{stem}.nsf"),
                     ],
+                    warnings,
                 )
                 .map(|bytes| ResolvedMusic::Nsf { bytes, song: None })
                 .or_else(|| {
                     let song = soundtrack_song?;
-                    read_first_valid_nsf(c, &["audio/soundtrack.nsf".to_owned()]).map(|bytes| {
-                        ResolvedMusic::Nsf {
+                    read_first_valid_nsf(c, &["audio/soundtrack.nsf".to_owned()], warnings).map(
+                        |bytes| ResolvedMusic::Nsf {
                             bytes,
                             song: Some(song),
-                        }
-                    })
+                        },
+                    )
                 })
             })
         };
-        match settings.source {
+        let resolved = match settings.source {
             AudioSource::AuthenticRp2a03 => {
-                resolve_nsf().unwrap_or(ResolvedMusic::BuiltinRp2a03(track))
+                resolve_nsf(&mut warnings).unwrap_or(ResolvedMusic::BuiltinRp2a03(track))
             }
             AudioSource::ModOverride => content
                 .and_then(|c| {
@@ -158,12 +173,14 @@ impl AudioRouter {
                             format!("audio/music/{stem}.ogg"),
                             format!("audio/music/{stem}.wav"),
                         ],
+                        &mut warnings,
                     )
                     .map(|pcm| ResolvedMusic::External { pcm })
                 })
-                .or_else(resolve_nsf)
+                .or_else(|| resolve_nsf(&mut warnings))
                 .unwrap_or(ResolvedMusic::BuiltinRp2a03(track)),
-        }
+        };
+        (resolved, warnings)
     }
 
     /// Resolves `cue` against optional mounted `content` using `settings`.
@@ -173,7 +190,20 @@ impl AudioRouter {
         cue: SfxCue,
         settings: &AudioSettings,
     ) -> ResolvedSfx {
-        match settings.source {
+        Self::resolve_sfx_with_warnings(content, cue, settings).0
+    }
+
+    /// Resolves `cue` like [`Self::resolve_sfx`] and also returns actionable
+    /// warnings for any higher-priority candidate that failed to read or
+    /// decode before falling back.
+    #[must_use]
+    pub fn resolve_sfx_with_warnings(
+        content: Option<&Content>,
+        cue: SfxCue,
+        settings: &AudioSettings,
+    ) -> (ResolvedSfx, Vec<String>) {
+        let mut warnings = Vec::new();
+        let resolved = match settings.source {
             AudioSource::AuthenticRp2a03 => ResolvedSfx::BuiltinRp2a03(cue),
             AudioSource::ModOverride => {
                 let stem = cue.asset_stem();
@@ -185,19 +215,22 @@ impl AudioRouter {
                                 format!("audio/sfx/{stem}.wav"),
                                 format!("audio/sfx/{stem}.ogg"),
                             ],
+                            &mut warnings,
                         )
                         .map(|pcm| ResolvedSfx::External { pcm })
                     })
                     .unwrap_or(ResolvedSfx::BuiltinRp2a03(cue))
             }
-        }
+        };
+        (resolved, warnings)
     }
 }
 
 fn read_first_candidate<T>(
     content: &Content,
     paths: &[String],
-    mut decode: impl FnMut(Vec<u8>) -> Option<T>,
+    warnings: &mut Vec<String>,
+    mut decode: impl FnMut(Vec<u8>) -> Result<T, String>,
 ) -> Option<T> {
     let parsed: Vec<RelPath> = paths
         .iter()
@@ -205,25 +238,53 @@ fn read_first_candidate<T>(
         .collect();
     let refs: Vec<&RelPath> = parsed.iter().collect();
     for asset in content.resolve_all_candidates(&refs) {
-        let Ok(bytes) = asset.read() else {
-            continue;
+        let bytes = match asset.read() {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                warnings.push(format!(
+                    "skipping unreadable audio asset `{}` from pack `{}`: {err}",
+                    asset.file.as_str(),
+                    asset.pack
+                ));
+                continue;
+            }
         };
-        if let Some(decoded) = decode(bytes) {
-            return Some(decoded);
+        match decode(bytes) {
+            Ok(decoded) => return Some(decoded),
+            Err(err) => {
+                warnings.push(format!(
+                    "skipping invalid audio asset `{}` from pack `{}`: {err}",
+                    asset.file.as_str(),
+                    asset.pack
+                ));
+            }
         }
     }
     None
 }
 
-fn read_first_valid_nsf(content: &Content, paths: &[String]) -> Option<Arc<[u8]>> {
-    read_first_candidate(content, paths, |bytes| {
-        NsfFile::parse(&bytes).is_ok().then(|| bytes.into())
+fn read_first_valid_nsf(
+    content: &Content,
+    paths: &[String],
+    warnings: &mut Vec<String>,
+) -> Option<Arc<[u8]>> {
+    read_first_candidate(content, paths, warnings, |bytes| {
+        if let Err(err) = NsfFile::parse(&bytes) {
+            return Err(format!("NSF/NSFE parse error: {err}"));
+        }
+        Ok(bytes.into())
     })
 }
 
-fn read_first_decoded_audio(content: &Content, paths: &[String]) -> Option<Arc<DecodedPcm>> {
-    read_first_candidate(content, paths, |bytes| {
-        decode_audio_bytes(&bytes).ok().map(Arc::new)
+fn read_first_decoded_audio(
+    content: &Content,
+    paths: &[String],
+    warnings: &mut Vec<String>,
+) -> Option<Arc<DecodedPcm>> {
+    read_first_candidate(content, paths, warnings, |bytes| {
+        decode_audio_bytes(&bytes)
+            .map(Arc::new)
+            .map_err(|err| format!("audio decode error: {err}"))
     })
 }
 
@@ -482,14 +543,23 @@ mod tests {
         let content = mount_layers(&[base.as_path(), overlay.as_path()]);
         let settings = AudioSettings::default();
 
-        let resolved =
-            AudioRouter::resolve_music(Some(&content), MusicTrack::Title, None, &settings);
+        let (resolved, warnings) = AudioRouter::resolve_music_with_warnings(
+            Some(&content),
+            MusicTrack::Title,
+            None,
+            &settings,
+        );
         assert_eq!(
             resolved,
             ResolvedMusic::Nsf {
                 bytes: overlay_nsf.into(),
                 song: None,
             }
+        );
+        assert_eq!(warnings.len(), 1);
+        assert!(
+            warnings[0].contains("title.nsfe") && warnings[0].contains("NSF/NSFE"),
+            "expected actionable parse warning, got: {warnings:?}"
         );
     }
 }

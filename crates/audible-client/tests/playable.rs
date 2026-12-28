@@ -5,7 +5,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use audible_client::game_host::{GameHostState, compute_nes_viewport, step_game_session};
-use audible_client::league_load::{discover_pack_catalog_in, load_catalog_plan, load_pack_stack};
+use audible_client::league_load::{
+    discover_default_catalog_with_fallback, discover_pack_catalog_in, invalid_installed_root_error,
+    load_catalog_plan, load_pack_stack,
+};
 use audible_client::smoke::run_pack_smoke;
 use audible_core::{GameScreen, NES_RGB_LEN, StartStage, StartupCondition};
 use audible_schema::{AspectMode, AudibleSettings, ScalingFilter};
@@ -43,9 +46,8 @@ fn bevy_fixed_update_drives_sandbox_game_from_power_on_to_live_match() {
     app.add_plugins((TimePlugin, InputPlugin))
         .insert_resource(Time::<Fixed>::from_hz(DEFAULT_FIXED_HZ))
         .insert_resource(TimeUpdateStrategy::FixedTimesteps(0))
-        .insert_resource(GameHostState::new(
-            loaded.league,
-            Some(loaded.content),
+        .insert_resource(GameHostState::from_loaded(
+            loaded,
             StartupCondition::ValidExisting,
             store,
             None,
@@ -152,10 +154,18 @@ fn loaded_league_exposes_save_plan_and_deterministic_stack_fingerprint() {
             slug: "sandbox".to_owned()
         }
     );
-    assert_eq!(first.stack_fingerprint, second.stack_fingerprint);
-    assert_eq!(first.stack_fingerprint.sha256.len(), 64);
-    assert_eq!(first.stack_fingerprint.packs.len(), 1);
-    assert_eq!(first.stack_fingerprint.packs[0].id.as_str(), "sandbox");
+    let first_fp = first
+        .stack_fingerprint
+        .as_ref()
+        .expect("sandbox fingerprint");
+    let second_fp = second
+        .stack_fingerprint
+        .as_ref()
+        .expect("second sandbox fingerprint");
+    assert_eq!(first_fp, second_fp);
+    assert_eq!(first_fp.sha256.len(), 64);
+    assert_eq!(first_fp.packs.len(), 1);
+    assert_eq!(first_fp.packs[0].id.as_str(), "sandbox");
 
     // Verify GameHostState::from_loaded retains save_plan and stack_fingerprint.
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -163,11 +173,12 @@ fn loaded_league_exposes_save_plan_and_deterministic_stack_fingerprint() {
         &tmp.path().join("settings.json"),
         &MigrationContext::default(),
     );
-    let expected_fp = first.stack_fingerprint.clone();
+    let expected_fp = first_fp.clone();
     let expected_save = first.save_plan.clone();
     let host = GameHostState::from_loaded(first, StartupCondition::ValidExisting, store, None);
     assert_eq!(host.save_plan(), Some(&expected_save));
     assert_eq!(host.stack_fingerprint(), Some(&expected_fp));
+    assert_eq!(host.stack_fingerprint_error(), None);
 }
 
 #[test]
@@ -203,10 +214,14 @@ fn base_pack_presentation_overlay_keeps_vanilla_saves_while_data_patch_isolates(
     assert_eq!(with_art.save_plan.art_only.len(), 1);
     assert_eq!(with_art.save_plan.art_only[0].as_str(), "art-mod");
     assert_ne!(
-        base_only.stack_fingerprint.sha256,
-        with_art.stack_fingerprint.sha256
+        base_only
+            .stack_fingerprint
+            .as_ref()
+            .expect("base fp")
+            .sha256,
+        with_art.stack_fingerprint.as_ref().expect("art fp").sha256
     );
-    assert_eq!(with_art.stack_fingerprint.packs.len(), 2);
+    assert_eq!(with_art.stack_fingerprint.as_ref().unwrap().packs.len(), 2);
 
     let with_data = load_pack_stack(&[base_dir, data_mod]).expect("mount base + data");
     assert_eq!(
@@ -217,8 +232,12 @@ fn base_pack_presentation_overlay_keeps_vanilla_saves_while_data_patch_isolates(
     );
     assert_eq!(with_data.league.year, 1995);
     assert_ne!(
-        with_art.stack_fingerprint.sha256,
-        with_data.stack_fingerprint.sha256
+        with_art.stack_fingerprint.as_ref().expect("art fp").sha256,
+        with_data
+            .stack_fingerprint
+            .as_ref()
+            .expect("data fp")
+            .sha256
     );
 }
 
@@ -252,7 +271,7 @@ fn catalog_discovery_plans_mods_and_feeds_migration_scan() {
     let plan = catalog.plan(&[], mods.root.as_ref(), &mods.entries);
     let loaded = load_catalog_plan(&mut catalog, &plan).expect("mount catalog plan");
     assert_eq!(loaded.league.year, 1992);
-    assert_eq!(loaded.stack_fingerprint.packs.len(), 2);
+    assert_eq!(loaded.stack_fingerprint.as_ref().unwrap().packs.len(), 2);
     assert_eq!(
         loaded.save_plan.scope,
         SaveScope::Profile {
@@ -281,4 +300,206 @@ fn broken_base_symlink_surfaces_incomplete_migration_scan() {
         scan.gap().is_some(),
         "expected broken packs/base symlink to report an incomplete scan gap"
     );
+}
+
+#[test]
+fn explicit_pack_stack_enforces_root_first_contract() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let base_a = tmp.path().join("base-a");
+    let base_b = tmp.path().join("base-b");
+    let tc_a = tmp.path().join("tc-a");
+    let tc_b = tmp.path().join("tc-b");
+    make_base_copy(&base_a);
+    copy_dir_recursive(&sandbox_pack_dir(), &base_b);
+    copy_dir_recursive(&sandbox_pack_dir(), &tc_a);
+    copy_dir_recursive(&sandbox_pack_dir(), &tc_b);
+    fs::write(
+        tc_a.join("mod.json"),
+        r#"{"schema_version":1,"id":"tc-a","name":"TC A","version":"1.0.0","kind":"total_conversion"}"#,
+    )
+    .expect("write tc-a manifest");
+    fs::write(
+        tc_b.join("mod.json"),
+        r#"{"schema_version":1,"id":"tc-b","name":"TC B","version":"1.0.0","kind":"total_conversion"}"#,
+    )
+    .expect("write tc-b manifest");
+
+    let overlay = tmp.path().join("ov");
+    fs::create_dir_all(overlay.join("patches")).expect("create ov");
+    fs::write(
+        overlay.join("mod.json"),
+        r#"{"schema_version":1,"id":"ov","name":"Ov","version":"1.0.0","kind":"overlay"}"#,
+    )
+    .expect("write ov manifest");
+
+    // Overlay before root is rejected.
+    let err = match load_pack_stack(&[overlay.clone(), base_b.clone()]) {
+        Ok(_) => panic!("overlay before root must be rejected"),
+        Err(err) => err,
+    };
+    assert!(
+        err.contains("root pack first"),
+        "expected root-first error, got: {err}"
+    );
+
+    // Two built-in roots are rejected.
+    let err = match load_pack_stack(&[base_a, base_b.clone()]) {
+        Ok(_) => panic!("two built-in roots must be rejected"),
+        Err(err) => err,
+    };
+    assert!(
+        err.contains("only one root pack"),
+        "expected single-root error, got: {err}"
+    );
+
+    // Two total conversions are rejected.
+    let err = match load_pack_stack(&[tc_a.clone(), tc_b]) {
+        Ok(_) => panic!("two total conversions must be rejected"),
+        Err(err) => err,
+    };
+    assert!(
+        err.contains("only one root pack"),
+        "expected single-root error, got: {err}"
+    );
+
+    // Total conversion followed by sandbox is rejected.
+    let err = match load_pack_stack(&[tc_a, base_b]) {
+        Ok(_) => panic!("tc followed by sandbox must be rejected"),
+        Err(err) => err,
+    };
+    assert!(
+        err.contains("only one root pack"),
+        "expected single-root error, got: {err}"
+    );
+}
+
+#[test]
+fn invalid_installed_base_root_surfaces_error_instead_of_silently_falling_back() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let sandbox_copy = tmp.path().join("packs/sandbox");
+    copy_dir_recursive(&sandbox_pack_dir(), &sandbox_copy);
+    let broken_base = tmp.path().join("packs/base");
+    fs::create_dir_all(&broken_base).expect("create broken base");
+    fs::write(broken_base.join("mod.json"), "{ invalid json").expect("write malformed manifest");
+
+    let catalog = discover_pack_catalog_in(tmp.path());
+    let err = invalid_installed_root_error(&catalog)
+        .expect("malformed packs/base must surface an installed-root error");
+    assert!(
+        err.contains("packs/base"),
+        "expected packs/base in error: {err}"
+    );
+}
+
+#[test]
+fn mods_only_cwd_keeps_searching_fallback_root_and_preserves_cwd_mods() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let cwd = tmp.path().join("cwd");
+    let exe_root = tmp.path().join("install");
+
+    let cwd_mod = cwd.join("mods/cwd-year");
+    fs::create_dir_all(cwd_mod.join("patches")).expect("create cwd mod");
+    fs::write(
+        cwd_mod.join("mod.json"),
+        r#"{"schema_version":1,"id":"cwd-year","name":"CWD Year","version":"1.0.0","kind":"overlay"}"#,
+    )
+    .expect("write cwd mod manifest");
+    fs::write(cwd_mod.join("patches/season.json"), r#"{"year": 1997}"#).expect("write patch");
+
+    let install_sandbox = exe_root.join("packs/sandbox");
+    copy_dir_recursive(&sandbox_pack_dir(), &install_sandbox);
+
+    let mut catalog = discover_default_catalog_with_fallback(&cwd, &[exe_root]);
+    assert!(catalog.default_root(None).is_some());
+    let plan = catalog.plan(&[], None, &[]);
+    let loaded = load_catalog_plan(&mut catalog, &plan).expect("mount fallback root + cwd mod");
+    assert_eq!(loaded.league.year, 1997);
+}
+
+#[cfg(unix)]
+#[test]
+fn unreadable_audio_file_preserves_fingerprint_error_while_playback_falls_back() {
+    use audible_audio::{AudioRouter, ResolvedMusic};
+    use audible_core::MusicTrack;
+    use audible_schema::{AudioSettings, AudioSource};
+    use std::os::unix::fs::PermissionsExt;
+
+    fn minimal_pcm16_wav() -> Vec<u8> {
+        let samples: [i16; 4] = [8000, -8000, 8000, -8000];
+        let data_len = (samples.len() * 2) as u32;
+        let mut wav = Vec::with_capacity(44 + data_len as usize);
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+        wav.extend_from_slice(b"WAVE");
+        wav.extend_from_slice(b"fmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        wav.extend_from_slice(&2u16.to_le_bytes()); // stereo
+        wav.extend_from_slice(&48_000u32.to_le_bytes());
+        wav.extend_from_slice(&(48_000u32 * 4).to_le_bytes());
+        wav.extend_from_slice(&4u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&data_len.to_le_bytes());
+        for s in samples {
+            wav.extend_from_slice(&s.to_le_bytes());
+        }
+        wav
+    }
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let sandbox_copy = tmp.path().join("sandbox");
+    copy_dir_recursive(&sandbox_pack_dir(), &sandbox_copy);
+
+    let ov = tmp.path().join("audio-ov");
+    fs::create_dir_all(ov.join("assets/audio/music")).expect("create audio ov");
+    fs::write(
+        ov.join("mod.json"),
+        r#"{"schema_version":1,"id":"audio-ov","name":"Audio Ov","version":"1.0.0","kind":"overlay"}"#,
+    )
+    .expect("write ov manifest");
+    let unreadable_ogg = ov.join("assets/audio/music/title.ogg");
+    fs::write(&unreadable_ogg, b"not readable").expect("write ogg");
+    let valid_wav = minimal_pcm16_wav();
+    fs::write(ov.join("assets/audio/music/title.wav"), &valid_wav).expect("write wav");
+
+    // Make preferred .ogg unreadable while .wav stays readable.
+    fs::set_permissions(&unreadable_ogg, fs::Permissions::from_mode(0o000)).expect("chmod 000");
+
+    let res = load_pack_stack(&[sandbox_copy, ov]);
+
+    // Restore permissions before assertions so tempdir cleanup always succeeds.
+    let loaded = res.expect("mount should succeed despite unreadable preferred audio");
+    assert!(
+        loaded.stack_fingerprint.is_err(),
+        "fingerprint failure must be preserved explicitly, not discarded"
+    );
+
+    let settings = AudioSettings {
+        source: AudioSource::ModOverride,
+        ..AudioSettings::default()
+    };
+    let (resolved, warnings) = AudioRouter::resolve_music_with_warnings(
+        Some(&loaded.content),
+        MusicTrack::Title,
+        None,
+        &settings,
+    );
+    let _ = fs::set_permissions(&unreadable_ogg, fs::Permissions::from_mode(0o644));
+    assert!(
+        matches!(resolved, ResolvedMusic::External { .. }),
+        "playback must fall back to readable .wav candidate"
+    );
+    assert!(
+        warnings.iter().any(|w| w.contains("title.ogg")),
+        "expected warning naming unreadable title.ogg, got: {warnings:?}"
+    );
+
+    let store = Store::<AudibleSettings>::open(
+        &tmp.path().join("settings.json"),
+        &MigrationContext::default(),
+    );
+    let host = GameHostState::from_loaded(loaded, StartupCondition::ValidExisting, store, None);
+    assert!(host.stack_fingerprint().is_none());
+    assert!(host.stack_fingerprint_error().is_some());
 }

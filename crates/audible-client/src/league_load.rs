@@ -30,44 +30,105 @@ pub struct LoadedLeague {
     /// Save isolation decision (`Vanilla` vs `Profile { slug }`) computed with
     /// [`audible_schema::PRESENTATION`].
     pub save_plan: SavePlan,
-    /// Deterministic SHA-256 fingerprint of the mounted pack stack.
-    pub stack_fingerprint: StackFingerprint,
+    /// Deterministic SHA-256 fingerprint of the mounted pack stack, or an
+    /// explicit error string if an uncached asset could not be read while
+    /// hashing (for example when playback falls back past an unreadable audio
+    /// file).
+    pub stack_fingerprint: Result<StackFingerprint, String>,
+}
+
+fn root_places_in(base_dir: &Path) -> Vec<ScanPath> {
+    [base_dir.join("packs/base"), base_dir.join("packs/sandbox")]
+        .into_iter()
+        .filter_map(|p| ScanPath::optional_pack(&p))
+        .collect()
+}
+
+fn is_installed_root_source(source: &str) -> bool {
+    let p = Path::new(source);
+    let mut comps = p.components().rev();
+    let Some(leaf) = comps.next() else {
+        return false;
+    };
+    let Some(parent) = comps.next() else {
+        return false;
+    };
+    parent.as_os_str() == "packs" && (leaf.as_os_str() == "base" || leaf.as_os_str() == "sandbox")
+}
+
+/// Returns a diagnostic naming any installed root pack (`packs/base` or
+/// `packs/sandbox`) in `catalog` that failed discovery or validation, so
+/// damaged installations are surfaced instead of silently bypassed.
+pub fn invalid_installed_root_error(catalog: &PackCatalog<AudibleExt>) -> Option<String> {
+    let bad: Vec<String> = catalog
+        .invalid()
+        .iter()
+        .filter(|inv| is_installed_root_source(&inv.source))
+        .map(|inv| format!("{}: {}", inv.source, inv.error))
+        .collect();
+    (!bad.is_empty()).then(|| format!("installed root pack failed to load:\n{}", bad.join("\n")))
 }
 
 /// Scans `base_dir` for Audible's trusted root packs (`packs/base`,
 /// `packs/sandbox`) and mod folder (`mods/`) via [`PackCatalog::scan_with_roots`].
 #[must_use]
 pub fn discover_pack_catalog_in(base_dir: &Path) -> PackCatalog<AudibleExt> {
-    let root_places: Vec<ScanPath> = [base_dir.join("packs/base"), base_dir.join("packs/sandbox")]
-        .into_iter()
-        .filter_map(|p| ScanPath::optional_pack(&p))
-        .collect();
+    let root_places = root_places_in(base_dir);
     let mod_places = [ScanPath::Folder(base_dir.join("mods"))];
     PackCatalog::scan_with_roots(&root_places, &mod_places, &[])
+}
+
+/// Discovers Audible's default pack catalog, checking `cwd` first, then the
+/// executable directory and its workspace parent.
+///
+/// If `cwd` contains only `mods/` (with no installed root or root error),
+/// discovery continues searching the executable-relative locations for roots
+/// while retaining `cwd/mods` as an additional mod scan folder.
+#[must_use]
+pub fn discover_default_catalog_with_fallback(
+    cwd_base: &Path,
+    fallback_bases: &[PathBuf],
+) -> PackCatalog<AudibleExt> {
+    let cwd = discover_pack_catalog_in(cwd_base);
+    let cwd_has_root_or_root_err = cwd.default_root(None).is_some()
+        || invalid_installed_root_error(&cwd).is_some()
+        || cwd.incomplete().is_some();
+    if cwd_has_root_or_root_err {
+        return cwd;
+    }
+
+    for base in fallback_bases {
+        let root_places = root_places_in(base);
+        if root_places.is_empty() {
+            continue;
+        }
+        let mod_places = [
+            ScanPath::Folder(cwd_base.join("mods")),
+            ScanPath::Folder(base.join("mods")),
+        ];
+        let catalog = PackCatalog::scan_with_roots(&root_places, &mod_places, &[]);
+        if catalog.default_root(None).is_some()
+            || invalid_installed_root_error(&catalog).is_some()
+            || catalog.incomplete().is_some()
+        {
+            return catalog;
+        }
+    }
+    cwd
 }
 
 /// Discovers Audible's default pack catalog, checking the current working
 /// directory first, then the executable directory and its workspace parent.
 #[must_use]
 pub fn discover_default_catalog() -> PackCatalog<AudibleExt> {
-    let cwd = discover_pack_catalog_in(Path::new("."));
-    if cwd.default_root(None).is_some() || cwd.incomplete().is_some() || !cwd.found().is_empty() {
-        return cwd;
-    }
+    let mut fallbacks = Vec::new();
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
-        for base in [dir.to_path_buf(), dir.join("../..")] {
-            let catalog = discover_pack_catalog_in(&base);
-            if catalog.default_root(None).is_some()
-                || catalog.incomplete().is_some()
-                || !catalog.found().is_empty()
-            {
-                return catalog;
-            }
-        }
+        fallbacks.push(dir.to_path_buf());
+        fallbacks.push(dir.join("../.."));
     }
-    cwd
+    discover_default_catalog_with_fallback(Path::new("."), &fallbacks)
 }
 
 /// Discovers the default root pack directory (`packs/base` when installed, else
@@ -144,7 +205,7 @@ pub fn load_catalog_plan(
     let stack_fingerprint = mounted
         .content
         .stack_fingerprint()
-        .map_err(|err| format!("failed to fingerprint mounted pack stack: {err}"))?;
+        .map_err(|err| format!("failed to fingerprint mounted pack stack: {err}"));
     Ok(LoadedLeague {
         league,
         content: mounted.content,
@@ -154,6 +215,41 @@ pub fn load_catalog_plan(
     })
 }
 
+/// Opens explicit CLI `pack_paths` enforcing Audible's root-first contract
+/// (first pack must be a root pack; subsequent packs must be overlays).
+///
+/// # Errors
+///
+/// Returns a human-readable diagnostic if `pack_paths` is empty, any pack
+/// fails to open, or the explicit ordering violates the root-first contract.
+pub fn open_explicit_pack_catalog(
+    pack_paths: &[PathBuf],
+) -> Result<PackCatalog<AudibleExt>, String> {
+    if pack_paths.is_empty() {
+        return Err("no content packs specified".to_owned());
+    }
+    let catalog = PackCatalog::<AudibleExt>::open_dirs(pack_paths)
+        .map_err(|(path, err)| format!("{}: {err}", path.display()))?;
+    let found = catalog.found();
+    if let Some(first) = found.first()
+        && !first.pack.manifest.kind.is_root()
+    {
+        return Err(format!(
+            "explicit pack stack must list a root pack first; `{}` (`{}`) has kind `{}`",
+            first.pack.manifest.id, first.label, first.pack.manifest.kind
+        ));
+    }
+    for extra in found.iter().skip(1) {
+        if extra.pack.manifest.kind.is_root() {
+            return Err(format!(
+                "explicit pack stack allows only one root pack first; `{}` (`{}`) has kind `{}`",
+                extra.pack.manifest.id, extra.label, extra.pack.manifest.kind
+            ));
+        }
+    }
+    Ok(catalog)
+}
+
 /// Mounts `pack_paths` in load order (root first, overlays after) via
 /// [`PackCatalog`] and `audible-schema` and converts the validated league into
 /// [`LoadedLeague`].
@@ -161,13 +257,9 @@ pub fn load_catalog_plan(
 /// # Errors
 ///
 /// Returns a human-readable diagnostic string if any pack fails to open,
-/// plan resolution fails, validation fails, or fingerprinting fails.
+/// plan resolution fails, or validation fails.
 pub fn load_pack_stack(pack_paths: &[PathBuf]) -> Result<LoadedLeague, String> {
-    if pack_paths.is_empty() {
-        return Err("no content packs specified".to_owned());
-    }
-    let mut catalog = PackCatalog::<AudibleExt>::open_dirs(pack_paths)
-        .map_err(|(path, err)| format!("{}: {err}", path.display()))?;
+    let mut catalog = open_explicit_pack_catalog(pack_paths)?;
     let plan = catalog.plan_in_order(&[]);
     load_catalog_plan(&mut catalog, &plan)
 }

@@ -2,6 +2,7 @@
 //! `.nsf`/`.nsfe` playback, and `.ogg`/`.wav` mod overrides) into `bevy::audio`
 //! via `kit-bevy-shell::audio`.
 
+use std::collections::HashSet;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
@@ -93,9 +94,17 @@ struct AudioBridgeState {
     external_music_entity: Option<Entity>,
     last_settings: Option<AudioSettings>,
     last_muted: bool,
+    warned_audio_errors: HashSet<String>,
 }
 
 impl AudioBridgeState {
+    fn warn_once(&mut self, warnings: Vec<String>) {
+        for msg in warnings {
+            if self.warned_audio_errors.insert(msg.clone()) {
+                warn!("{msg}");
+            }
+        }
+    }
     fn flush_pending(&mut self) {
         let Some(chip) = &self.chip_handle else {
             self.pending.clear();
@@ -251,12 +260,14 @@ fn sync_audio_bridge(
                     .retail
                     .as_ref()
                     .map(|r| r.nsf_track_for(track));
-                match AudioRouter::resolve_music(
+                let (resolved_music, warnings) = AudioRouter::resolve_music_with_warnings(
                     host.content(),
                     track,
                     soundtrack_song,
                     &audio_settings,
-                ) {
+                );
+                bridge.warn_once(warnings);
+                match resolved_music {
                     ResolvedMusic::BuiltinRp2a03(t) => {
                         bridge.play_music(t);
                     }
@@ -297,7 +308,10 @@ fn sync_audio_bridge(
                 bridge.stop_music();
             }
             AudioEvent::PlaySfx(cue) => {
-                match AudioRouter::resolve_sfx(host.content(), cue, &audio_settings) {
+                let (resolved_sfx, warnings) =
+                    AudioRouter::resolve_sfx_with_warnings(host.content(), cue, &audio_settings);
+                bridge.warn_once(warnings);
+                match resolved_sfx {
                     ResolvedSfx::BuiltinRp2a03(c) => {
                         bridge.play_sfx(c);
                     }

@@ -12,7 +12,9 @@ use audible_core::{
 };
 use kit_pack::source::RelPath;
 
-use crate::league_load::{discover_default_catalog, load_catalog_plan, load_pack_stack};
+use crate::league_load::{
+    discover_default_catalog, invalid_installed_root_error, load_catalog_plan, load_pack_stack,
+};
 
 /// Structured summary of a passing headless smoke check.
 #[derive(Debug, Clone)]
@@ -89,6 +91,9 @@ pub fn run_pack_smoke_with_dump(
     }
     let loaded = if packs.is_empty() {
         let mut catalog = discover_default_catalog();
+        if let Some(err) = invalid_installed_root_error(&catalog) {
+            return Err(err);
+        }
         let plan = catalog.plan(&[], None, &[]);
         load_catalog_plan(&mut catalog, &plan)?
     } else {
