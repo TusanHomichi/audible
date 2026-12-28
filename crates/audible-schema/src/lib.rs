@@ -19,15 +19,17 @@ pub mod finding;
 pub mod model;
 pub mod mount;
 pub mod position;
+pub mod presentation;
 pub mod rating;
 pub mod rules;
 pub mod schemas;
 pub mod spec;
 
-pub use expr_rules::CompiledRules;
+pub use expr_rules::{CompiledRules, DeclaredWasmProvider, SLOT_WASM_CPU_PLAYCALL};
 pub use ext::{
-    AspectMode, AudibleExt, AudibleSettings, AudioSettings, AudioSource, GraphicsSettings,
-    NesAudioFilter, PRESENTATION, ScalingFilter,
+    AspectMode, AudibleExt, AudibleSettings, AudioSettings, AudioSource, FONTS_DIR,
+    GraphicsSettings, NesAudioFilter, PRESENTATION, SHADERS_DIR, ScalingFilter, WASM_DIR,
 };
 pub use finding::Finding;
 pub use model::League;
+pub use presentation::CompiledPresentation;

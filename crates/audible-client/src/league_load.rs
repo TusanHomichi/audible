@@ -12,7 +12,7 @@ use audible_core::{
 };
 use audible_schema::model::{BaseFormation, OffensePreference, Player, Role, Team};
 use audible_schema::mount::{self, Mounted};
-use audible_schema::{AudibleExt, CompiledRules, League, PRESENTATION};
+use audible_schema::{AudibleExt, CompiledPresentation, CompiledRules, League, PRESENTATION};
 use kit_pack::catalog::PackCatalog;
 use kit_pack::discovery::{IgnoredReason, ScanPath};
 use kit_pack::loader::{Content, LoadOptions, StackFingerprint};
@@ -43,6 +43,8 @@ pub struct LoadedLeague {
     pub stack_fingerprint: Result<StackFingerprint, String>,
     /// Compiled `kit-expr` gameplay formulas and rule tables (empty when unoverridden).
     pub rules: CompiledRules,
+    /// Validated `kit-ui` presentation themes and logical audio cue tables.
+    pub presentation: CompiledPresentation,
     /// Granted [`CapabilitySet`] per mounted pack (intersection of Audible's
     /// host capabilities and each pack's declared capabilities).
     pub pack_grants: BTreeMap<PackId, CapabilitySet>,
@@ -314,6 +316,7 @@ pub fn load_catalog_plan(
         save_plan,
         stack_fingerprint,
         rules: mounted.rules,
+        presentation: mounted.presentation,
         pack_grants,
     })
 }

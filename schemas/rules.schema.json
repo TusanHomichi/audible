@@ -264,6 +264,34 @@
         }
       },
       "type": "object"
+    },
+    "wasm_providers": {
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z0-9_][a-z0-9_.]{0,63}$": {
+          "additionalProperties": false,
+          "properties": {
+            "export": {
+              "maxLength": 64,
+              "type": "string"
+            },
+            "max_fuel": {
+              "maximum": 1000000,
+              "minimum": 100,
+              "type": "integer"
+            },
+            "module": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          "required": [
+            "module"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "object"
     }
   },
   "type": "object"

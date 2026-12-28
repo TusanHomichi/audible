@@ -1275,6 +1275,195 @@
               "type": "object"
             }
           ]
+        },
+        "wasm_providers": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^[a-z0-9_][a-z0-9_.]{0,63}$": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "export": {
+                              "anyOf": [
+                                {
+                                  "maxLength": 64,
+                                  "type": "string"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "$unset": {
+                                      "const": true
+                                    }
+                                  },
+                                  "required": [
+                                    "$unset"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "max_fuel": {
+                              "anyOf": [
+                                {
+                                  "maximum": 1000000,
+                                  "minimum": 100,
+                                  "type": "integer"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "$unset": {
+                                      "const": true
+                                    }
+                                  },
+                                  "required": [
+                                    "$unset"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "module": {
+                              "maxLength": 128,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "$replace": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "export": {
+                                  "maxLength": 64,
+                                  "type": "string"
+                                },
+                                "max_fuel": {
+                                  "maximum": 1000000,
+                                  "minimum": 100,
+                                  "type": "integer"
+                                },
+                                "module": {
+                                  "maxLength": 128,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "module"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "$replace"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    }
+                  },
+                  "properties": {
+                    "$add": {
+                      "additionalProperties": false,
+                      "minProperties": 1,
+                      "patternProperties": {
+                        "^[a-z0-9_][a-z0-9_.]{0,63}$": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "export": {
+                              "maxLength": 64,
+                              "type": "string"
+                            },
+                            "max_fuel": {
+                              "maximum": 1000000,
+                              "minimum": 100,
+                              "type": "integer"
+                            },
+                            "module": {
+                              "maxLength": 128,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "module"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "$delete": {
+                      "items": {
+                        "pattern": "^[a-z0-9_][a-z0-9_.]{0,63}$",
+                        "type": "string"
+                      },
+                      "minItems": 1,
+                      "type": "array",
+                      "uniqueItems": true
+                    }
+                  },
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "$replace": {
+                      "additionalProperties": false,
+                      "patternProperties": {
+                        "^[a-z0-9_][a-z0-9_.]{0,63}$": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "export": {
+                              "maxLength": 64,
+                              "type": "string"
+                            },
+                            "max_fuel": {
+                              "maximum": 1000000,
+                              "minimum": 100,
+                              "type": "integer"
+                            },
+                            "module": {
+                              "maxLength": 128,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "module"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "$replace"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "$unset": {
+                  "const": true
+                }
+              },
+              "required": [
+                "$unset"
+              ],
+              "type": "object"
+            }
+          ]
         }
       },
       "type": "object"
@@ -1511,6 +1700,34 @@
                   },
                   "required": [
                     "steps"
+                  ],
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "wasm_providers": {
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-z0-9_][a-z0-9_.]{0,63}$": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "export": {
+                      "maxLength": 64,
+                      "type": "string"
+                    },
+                    "max_fuel": {
+                      "maximum": 1000000,
+                      "minimum": 100,
+                      "type": "integer"
+                    },
+                    "module": {
+                      "maxLength": 128,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "module"
                   ],
                   "type": "object"
                 }

@@ -20,10 +20,12 @@
 //!   `Err(EvalError)` so hosts can surface diagnostics cleanly.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use crate::expr_decl::{
-    HOOK_ROW_FIELDS, RawHookSpec, RawScriptSpec, SCRIPT_ROW_FIELDS, extract_hooks, extract_scripts,
-    hook_when_signature,
+    HOOK_ROW_FIELDS, MAX_WASM_MODULE_BYTES, RawHookSpec, RawScriptSpec, RawWasmProviderSpec,
+    SCRIPT_ROW_FIELDS, WASM_PROVIDER_ROW_FIELDS, extract_hooks, extract_scripts,
+    extract_wasm_providers, hook_when_signature,
 };
 use crate::finding::Finding as SchemaFinding;
 use crate::spec::{RULES_DIR, RULES_DOC};
@@ -37,9 +39,13 @@ use kit_pack::key::Key;
 use kit_pack::loader::{Content, FileRole, Finding as PackFinding, Rule, RuleCx, SemanticClaim};
 use kit_pack::node::Node;
 use kit_pack::provenance::Op;
+use kit_pack::source::RelPath;
 use serde_json::Value;
 
-pub use crate::expr_decl::{DeclaredCommand, DeclaredHook, DeclaredScript, DeclaredScriptStep};
+pub use crate::expr_decl::{
+    DeclaredCommand, DeclaredHook, DeclaredScript, DeclaredScriptStep, DeclaredWasmProvider,
+    SLOT_WASM_CPU_PLAYCALL,
+};
 
 /// Formula slot: `(rating: int) -> int` returning player speed in milli-yards/tick
 /// (`180` = `0.180` yds/tick; vanilla: `95 + clamp(rating, 6, 100) * 85 / 100`).
@@ -282,6 +288,8 @@ impl Rule for RulesExprValidator {
         findings.extend(hook_findings);
         let (_, script_findings) = extract_scripts(cx.node);
         findings.extend(script_findings);
+        let (_, wasm_findings) = extract_wasm_providers(cx.node);
+        findings.extend(wasm_findings);
         findings
     }
 }
@@ -291,6 +299,7 @@ enum ClaimPayload {
     RuleTable(String, Vec<RuleEntry>),
     Hook(String, RawHookSpec),
     Script(String, RawScriptSpec),
+    WasmProvider(String, RawWasmProviderSpec),
 }
 
 /// Computes the exact load-order layer that determined `(doc_name, section, key)`
@@ -430,6 +439,7 @@ pub struct CompiledRules {
     cpu_offense_play: Option<CompiledRuleTable>,
     hooks: Vec<DeclaredHook>,
     scripts: Vec<DeclaredScript>,
+    wasm_providers: Vec<DeclaredWasmProvider>,
     budget: EvalBudget,
 }
 
@@ -452,6 +462,7 @@ impl CompiledRules {
             cpu_offense_play: None,
             hooks: Vec::new(),
             scripts: Vec::new(),
+            wasm_providers: Vec::new(),
             budget: EvalBudget::default(),
         }
     }
@@ -484,6 +495,12 @@ impl CompiledRules {
     #[must_use]
     pub fn scripts(&self) -> &[DeclaredScript] {
         &self.scripts
+    }
+
+    /// Validated declarative WASM subsystem providers sourced from mounted `rules/*.json` files.
+    #[must_use]
+    pub fn wasm_providers(&self) -> &[DeclaredWasmProvider] {
+        &self.wasm_providers
     }
 
     /// Compiles and resolves all mounted `rules/*.json` documents from `content`,
@@ -599,6 +616,29 @@ impl CompiledRules {
                     Err(finding) => ownership_errors.push(finding),
                 }
             }
+            let (raw_wasm, _) = extract_wasm_providers(node);
+            for (slot, spec) in raw_wasm {
+                match executable_owner_layer(
+                    content,
+                    doc_name,
+                    "wasm_providers",
+                    &slot,
+                    WASM_PROVIDER_ROW_FIELDS,
+                    &spec.field_names,
+                    base_layer,
+                ) {
+                    Ok(owner_layer) => {
+                        claims.push(SemanticClaim::from_bytes(
+                            format!("wasm_provider:{slot}"),
+                            owner_layer,
+                            source_for(doc_name, owner_layer),
+                            &spec.canonical_bytes,
+                        ));
+                        payloads.push(ClaimPayload::WasmProvider(slot, spec));
+                    }
+                    Err(finding) => ownership_errors.push(finding),
+                }
+            }
         }
         if !ownership_errors.is_empty() {
             return Err(ownership_errors);
@@ -618,6 +658,7 @@ impl CompiledRules {
         let mut winning_cpu_entries: Option<Vec<RuleEntry>> = None;
         let mut declared_hooks = Vec::new();
         let mut declared_scripts = Vec::new();
+        let mut declared_wasm = Vec::new();
 
         for winner in resolution.winners.values() {
             match &payloads[winner.claim_index] {
@@ -673,6 +714,78 @@ impl CompiledRules {
                         steps: spec.steps.clone(),
                     });
                 }
+                ClaimPayload::WasmProvider(slot, spec) => {
+                    let rel = RelPath::parse(&spec.module_path).map_err(|_| {
+                        vec![SchemaFinding::new(
+                            RULES_DIR,
+                            JsonPointer::from_tokens(["wasm_providers", slot, "module"]),
+                            format!("invalid WASM module path `{}`", spec.module_path),
+                        )]
+                    })?;
+                    let asset = content.asset(&rel).ok_or_else(|| {
+                        vec![SchemaFinding::new(
+                            RULES_DIR,
+                            JsonPointer::from_tokens(["wasm_providers", slot, "module"]),
+                            format!(
+                                "WASM provider `{slot}` references missing asset `{}`",
+                                spec.module_path
+                            ),
+                        )]
+                    })?;
+                    // Prevent cross-pack payload hijacking: the `.wasm` bytes MUST
+                    // come from the exact same pack/layer that owns the declaration!
+                    if asset.layer != winner.layer || *asset.pack != winner.pack {
+                        return Err(vec![SchemaFinding::new(
+                            RULES_DIR,
+                            JsonPointer::from_tokens(["wasm_providers", slot, "module"]),
+                            format!(
+                                "WASM provider `{slot}` declared by pack `{}` (layer {}) cannot execute `.wasm` asset `{}` supplied by pack `{}` (layer {})",
+                                winner.pack,
+                                winner.layer,
+                                spec.module_path,
+                                asset.pack,
+                                asset.layer,
+                            ),
+                        )]);
+                    }
+                    let bytes = asset.read().map_err(|err| {
+                        vec![SchemaFinding::new(
+                            RULES_DIR,
+                            JsonPointer::from_tokens(["wasm_providers", slot, "module"]),
+                            format!("failed to read WASM module `{}`: {err}", spec.module_path),
+                        )]
+                    })?;
+                    if bytes.len() > MAX_WASM_MODULE_BYTES {
+                        return Err(vec![SchemaFinding::new(
+                            RULES_DIR,
+                            JsonPointer::from_tokens(["wasm_providers", slot, "module"]),
+                            format!(
+                                "WASM module `{}` ({} bytes) exceeds maximum of {MAX_WASM_MODULE_BYTES} bytes",
+                                spec.module_path,
+                                bytes.len()
+                            ),
+                        )]);
+                    }
+                    if bytes.len() < 4 || &bytes[..4] != b"\0asm" {
+                        return Err(vec![SchemaFinding::new(
+                            RULES_DIR,
+                            JsonPointer::from_tokens(["wasm_providers", slot, "module"]),
+                            format!(
+                                "WASM module `{}` does not begin with binary WebAssembly magic header",
+                                spec.module_path
+                            ),
+                        )]);
+                    }
+                    declared_wasm.push(DeclaredWasmProvider {
+                        layer: winner.layer,
+                        pack: winner.pack.clone(),
+                        slot: slot.clone(),
+                        module_path: spec.module_path.clone(),
+                        export: spec.export.clone(),
+                        max_fuel: spec.max_fuel,
+                        wasm_bytes: Arc::from(bytes),
+                    });
+                }
             }
         }
 
@@ -709,6 +822,7 @@ impl CompiledRules {
             cpu_offense_play,
             hooks: declared_hooks,
             scripts: declared_scripts,
+            wasm_providers: declared_wasm,
             budget: EvalBudget::default(),
         })
     }

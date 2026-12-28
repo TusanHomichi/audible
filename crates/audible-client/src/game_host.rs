@@ -19,11 +19,13 @@ use bevy::prelude::*;
 use bevy::render::view::{DebandDither, Msaa, Tonemapping};
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 use kit_bevy_host::{DEFAULT_FIXED_HZ, PixelDisplaySpec, Rgb24Surface, spawn_pixel_display};
+use kit_bevy_shell::presentation::{ShaderOverrides, ThemePalette};
 use kit_bevy_shell::window::{WindowSpec, quit_shortcut_pressed};
 use kit_bevy_shell::{PixelFont, PixelFontMeta};
 use kit_pack::loader::{Content, StackFingerprint};
 use kit_pack::saves::SavePlan;
 use kit_settings::{MigrationScan, Settings, Store};
+use kit_ui::{AudioCueTable, ResolvedAudioCue, UiTrustZone};
 use kit_viewport::{Scaling, Size, fit_rect, window_pixels};
 
 use crate::KeyBindings;
@@ -33,6 +35,9 @@ use crate::league_load::{
     load_catalog_plan, open_explicit_pack_catalog,
 };
 use crate::mod_runtime::{AudibleModRuntime, PackMatchRules};
+use crate::presentation::{
+    build_shader_overrides, build_theme_palette, default_shader_overrides, resolve_audio_cue,
+};
 
 /// Pixel font metadata for Audible's desktop shell overlays.
 const PIXEL_FONT_META: PixelFontMeta<'static> = PixelFontMeta {
@@ -138,6 +143,9 @@ pub struct GameHostState {
     stack_fingerprint: Option<StackFingerprint>,
     stack_fingerprint_error: Option<String>,
     mod_runtime: AudibleModRuntime,
+    theme_palette: ThemePalette,
+    shader_overrides: ShaderOverrides,
+    audio_cues: AudioCueTable,
     settings_store: Store<AudibleSettings>,
     frame_dirty: bool,
     show_help: bool,
@@ -161,6 +169,7 @@ impl GameHostState {
         settings_store: Store<AudibleSettings>,
         max_frames: Option<NonZeroU64>,
     ) -> Self {
+        let theme_palette = build_theme_palette(None).expect("built-in Audible theme is valid");
         Self::with_pack_metadata(
             league,
             Arc::new(VanillaRules),
@@ -170,6 +179,9 @@ impl GameHostState {
             None,
             None,
             AudibleModRuntime::empty(),
+            theme_palette,
+            default_shader_overrides(),
+            AudioCueTable::default(),
             condition,
             settings_store,
             max_frames,
@@ -227,6 +239,28 @@ impl GameHostState {
         mod_runtime
             .install_declared_rules(&loaded.rules)
             .map_err(|err| format!("failed to install declarative pack hooks/scripts: {err}"))?;
+        let theme_palette =
+            build_theme_palette(loaded.presentation.theme.as_ref()).map_err(|errs| {
+                errs.into_iter()
+                    .map(|e| e.to_string())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })?;
+        let shader_overrides = build_shader_overrides(&loaded.content);
+        for diag in shader_overrides.diagnostics() {
+            let detail = diag
+                .errors
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; ");
+            let msg = format!(
+                "shader slot `{}` (pack `{}`) fell back to built-in WGSL: {detail}",
+                diag.slot_id, diag.owner
+            );
+            warn!("{msg}");
+            mod_runtime.push_warning(msg);
+        }
         let rules: Arc<dyn MatchRules> = Arc::new(
             PackMatchRules::new(Arc::new(loaded.rules)).with_shared_runtime(
                 mod_runtime.shared_cpu_playcall(),
@@ -249,6 +283,9 @@ impl GameHostState {
             stack_fingerprint,
             stack_fingerprint_error,
             mod_runtime,
+            theme_palette,
+            shader_overrides,
+            loaded.presentation.audio_cues,
             condition,
             settings_store,
             max_frames,
@@ -265,6 +302,9 @@ impl GameHostState {
         stack_fingerprint: Option<StackFingerprint>,
         stack_fingerprint_error: Option<String>,
         mod_runtime: AudibleModRuntime,
+        theme_palette: ThemePalette,
+        shader_overrides: ShaderOverrides,
+        audio_cues: AudioCueTable,
         condition: StartupCondition,
         settings_store: Store<AudibleSettings>,
         max_frames: Option<NonZeroU64>,
@@ -284,6 +324,9 @@ impl GameHostState {
             stack_fingerprint,
             stack_fingerprint_error,
             mod_runtime,
+            theme_palette,
+            shader_overrides,
+            audio_cues,
             settings_store,
             frame_dirty: true,
             show_help: false,
@@ -331,6 +374,32 @@ impl GameHostState {
             return Ok(());
         }
         self.mod_runtime.save_mod_state(&self.saves_root, plan)
+    }
+
+    /// Returns the live [`ThemePalette`] enforcing [`UiTrustZone`] isolation.
+    #[must_use]
+    pub const fn theme_palette(&self) -> &ThemePalette {
+        &self.theme_palette
+    }
+
+    /// Returns the validated [`ShaderOverrides`] registry (with fail-closed
+    /// built-in fallbacks and diagnostics).
+    #[must_use]
+    pub const fn shader_overrides(&self) -> &ShaderOverrides {
+        &self.shader_overrides
+    }
+
+    /// Returns the composed logical [`AudioCueTable`].
+    #[must_use]
+    pub const fn audio_cues(&self) -> &AudioCueTable {
+        &self.audio_cues
+    }
+
+    /// Resolves logical audio cue `cue_id` against the mounted pack stack.
+    #[must_use]
+    pub fn resolve_audio_cue(&self, cue_id: &str) -> Option<ResolvedAudioCue> {
+        let content = self.content.as_ref()?;
+        resolve_audio_cue(&self.audio_cues, cue_id, content)
     }
 
     /// Returns the live [`GameSession`].
@@ -492,8 +561,12 @@ pub fn run_windowed(config: WindowLaunchConfig) -> Result<(), String> {
 /// Installs all Bevy resources, 60 Hz simulation systems, `256 x 240` display
 /// presentation, `kit-bevy-shell` overlays, and live RP2A03 audio into `app`.
 pub fn install_game_client(app: &mut App, state: GameHostState) {
+    let palette = state.theme_palette.clone();
+    let shaders = state.shader_overrides.clone();
     app.insert_resource(ClearColor(Color::BLACK))
         .insert_resource(Time::<Fixed>::from_hz(DEFAULT_FIXED_HZ))
+        .insert_resource(palette)
+        .insert_resource(shaders)
         .insert_resource(state)
         .add_systems(Startup, (setup_nes_display, setup_shell_overlay))
         .add_systems(FixedUpdate, step_game_session)
@@ -542,10 +615,28 @@ fn setup_nes_display(
     commands.insert_resource(NesDisplaySurface { image: handle });
 }
 
-fn setup_shell_overlay(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
+fn setup_shell_overlay(
+    mut commands: Commands,
+    mut fonts: ResMut<Assets<Font>>,
+    palette: Res<ThemePalette>,
+) {
     let pixel_font = PixelFont::load(&mut fonts, &PIXEL_FONT_META);
     let text_font = pixel_font.text_font(16.0);
     commands.insert_resource(pixel_font);
+
+    let bg = palette.color(
+        UiTrustZone::TrustedOverlay,
+        "panel.bg",
+        Color::srgba(0.04, 0.06, 0.14, 0.92),
+    );
+    let border = palette.color(
+        UiTrustZone::TrustedOverlay,
+        "panel.border",
+        Color::srgb(0.95, 0.85, 0.30),
+    );
+    let text_color = palette.color(UiTrustZone::TrustedOverlay, "text.primary", Color::WHITE);
+    let padding = palette.spacing(UiTrustZone::TrustedOverlay, "panel.padding", 14.0);
+    let border_w = palette.border(UiTrustZone::TrustedOverlay, "panel.border_width", 2.0);
 
     let overlay_cam = commands
         .spawn((
@@ -571,21 +662,16 @@ fn setup_shell_overlay(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) 
                 position_type: PositionType::Absolute,
                 left: Val::Px(24.0),
                 top: Val::Px(24.0),
-                padding: UiRect::all(Val::Px(14.0)),
-                border: UiRect::all(Val::Px(2.0)),
+                padding: UiRect::all(Val::Px(padding)),
+                border: UiRect::all(Val::Px(border_w)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.04, 0.06, 0.14, 0.92)),
-            BorderColor::all(Color::srgb(0.95, 0.85, 0.30)),
+            BackgroundColor(bg),
+            BorderColor::all(border),
             Visibility::Hidden,
         ))
         .with_children(|parent| {
-            parent.spawn((
-                OverlayText,
-                Text::new(""),
-                text_font,
-                TextColor(Color::WHITE),
-            ));
+            parent.spawn((OverlayText, Text::new(""), text_font, TextColor(text_color)));
         });
 }
 

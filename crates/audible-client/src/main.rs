@@ -7,12 +7,14 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use audible_client::game_host::{WindowLaunchConfig, run_windowed};
+use audible_client::mods_cli::{inspect_mods, scaffold_mod, validate_mods};
 use audible_client::probe::encode_ppm;
 use audible_client::scenario::{DiagnosticMode, DiagnosticOptions, run_diagnostic};
 use audible_client::smoke::run_pack_smoke_with_dump;
 use audible_core::StartupCondition;
 use audible_verify::CursorObservation;
 use clap::{Parser, Subcommand, ValueEnum};
+use kit_pack::manifest::PackKind;
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum CliDiagnosticMode {
@@ -83,10 +85,67 @@ struct Cli {
     dump_ppm: Option<PathBuf>,
 }
 
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliPackKind {
+    Overlay,
+    TotalConversion,
+}
+
+impl From<CliPackKind> for PackKind {
+    fn from(value: CliPackKind) -> Self {
+        match value {
+            CliPackKind::Overlay => Self::Overlay,
+            CliPackKind::TotalConversion => Self::TotalConversion,
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum ModsCommand {
+    /// Inspect discovered or explicit packs (load order, save scope, stack fingerprint).
+    Inspect {
+        /// Output machine-readable JSON instead of human-readable text.
+        #[arg(long)]
+        json: bool,
+        /// Optional explicit pack directories in load order.
+        packs: Vec<PathBuf>,
+    },
+    /// Strictly validate discovered or explicit packs against Audible's schemas and rules.
+    Validate {
+        /// Output machine-readable JSON instead of human-readable text.
+        #[arg(long)]
+        json: bool,
+        /// Optional explicit pack directories in load order.
+        packs: Vec<PathBuf>,
+    },
+    /// Create a starter mod directory with a valid `mod.json`.
+    Scaffold {
+        /// Target directory to create (must not already exist).
+        dir: PathBuf,
+        /// Pack identifier (lowercase slug).
+        #[arg(long)]
+        id: String,
+        /// Human-readable pack display name.
+        #[arg(long)]
+        name: String,
+        /// Pack kind (`overlay` or `total-conversion`).
+        #[arg(long, value_enum, default_value_t = CliPackKind::Overlay)]
+        kind: CliPackKind,
+        /// Optional target root pack id declared in `requires` (for overlays).
+        #[arg(long)]
+        base: Option<String>,
+    },
+}
+
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Launch the playable windowed Bevy 0.20.1 NES game (default when no subcommand is given).
     Play,
+    /// Inspect, validate, or scaffold Audible content packs and mods.
+    Mods {
+        #[command(subcommand)]
+        action: ModsCommand,
+    },
     /// Run a headless end-to-end smoke check (pack mount, 60Hz match, 256x240 PPU, RP2A03 audio).
     Smoke {
         /// Optional output directory to write 256x240 PPM screenshots of each screen.
@@ -168,7 +227,52 @@ fn run_diag(options: DiagnosticOptions, dump_ppm: Option<PathBuf>) -> Result<(),
 }
 
 fn run(cli: Cli) -> Result<(), String> {
+    let settings_path = cli
+        .settings
+        .clone()
+        .unwrap_or_else(|| PathBuf::from(kit_settings::SETTINGS_FILE));
     match cli.command {
+        Some(Command::Mods { action }) => match action {
+            ModsCommand::Inspect { json, packs } => {
+                let effective = if packs.is_empty() { cli.packs } else { packs };
+                let report = inspect_mods(&effective, &settings_path)?;
+                if json {
+                    let out =
+                        serde_json::to_string_pretty(&report).map_err(|err| err.to_string())?;
+                    println!("{out}");
+                } else {
+                    print!("{}", report.format_human());
+                }
+                Ok(())
+            }
+            ModsCommand::Validate { json, packs } => {
+                let effective = if packs.is_empty() { cli.packs } else { packs };
+                let report = validate_mods(&effective, &settings_path)?;
+                if json {
+                    let out =
+                        serde_json::to_string_pretty(&report).map_err(|err| err.to_string())?;
+                    println!("{out}");
+                } else {
+                    print!("{}", report.format_human());
+                }
+                if report.ok {
+                    Ok(())
+                } else {
+                    Err("mod validation failed".to_owned())
+                }
+            }
+            ModsCommand::Scaffold {
+                dir,
+                id,
+                name,
+                kind,
+                base,
+            } => {
+                let written = scaffold_mod(&dir, &id, &name, kind.into(), base.as_deref())?;
+                println!("scaffolded {} ({})", dir.display(), written.join(", "));
+                Ok(())
+            }
+        },
         Some(Command::Smoke { dump_dir, packs }) => {
             let effective = if packs.is_empty() { cli.packs } else { packs };
             let summary = run_pack_smoke_with_dump(&effective, dump_dir.as_deref())?;

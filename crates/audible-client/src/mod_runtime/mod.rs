@@ -25,26 +25,26 @@
 mod declarative;
 mod rules_adapter;
 mod script_host;
+mod types;
+mod wasm_provider;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::error::Error;
-use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
-use audible_core::{AudioEvent, GameSession, MatchEvent, SfxCue, TeamSide};
+use audible_core::{AudioEvent, GameSession, MatchEvent, TeamSide};
 use audible_schema::CompiledRules;
 use kit_pack::loader::Content;
 use kit_pack::manifest::PackId;
 use kit_pack::saves::{SavePlan, save_dir};
 use kit_runtime::{
-    CapabilitySet, CommandBuffer, CommandError, CommandPolicy, DispatchScope, DispatchTracker,
-    HookError, HookId, HookMeta, HookPhase, HookRegistry, OrderGraphError, PackOrderGraph,
-    ProviderError, ProviderRegistry, ProviderSlotId, RuntimeBudget,
+    CapabilitySet, CommandBuffer, DispatchTracker, HookError, HookId, HookMeta, HookPhase,
+    HookRegistry, OrderGraphError, PackOrderGraph, ProviderError, ProviderRegistry, ProviderSlotId,
+    RuntimeBudget,
 };
 use kit_script::{
-    CoroutineId, SchedulerBudget, SchedulerError, SchedulerLimits, ScriptBudget, ScriptProgram,
-    ScriptScheduler, ScriptVal,
+    CoroutineId, SchedulerBudget, SchedulerLimits, ScriptBudget, ScriptProgram, ScriptScheduler,
+    ScriptVal,
 };
 use kit_state::{ModStateFile, StateKey};
 
@@ -58,6 +58,11 @@ pub use rules_adapter::{
     CpuPlaycallFn, CpuPlaycallProvider, PackMatchRules, SharedCpuPlaycall, SharedRuleDiagnostics,
 };
 pub use script_host::AudibleScriptOp;
+pub use types::{
+    AudibleCommand, AudibleHookContext, AudibleHookFn, AudibleHookHandler, HookEmitError,
+    SpawnScriptError,
+};
+pub use wasm_provider::WASM_ABI_MODULE;
 
 /// Host capability granting `<pack_id>:` flag/counter writes into [`ModStateFile`].
 pub const CAP_MOD_STATE_WRITE: &str = "mod_state.write";
@@ -67,13 +72,16 @@ pub const CAP_MATCH_BANNER: &str = "match.banner";
 pub const CAP_MATCH_SCORE: &str = "match.score";
 /// Host capability granting one-shot SFX cue playback commands.
 pub const CAP_AUDIO_CUE: &str = "audio.cue";
+/// Host capability granting sandboxed WebAssembly (`kit-wasm`) AI subsystem registration.
+pub const CAP_WASM_AI: &str = "wasm_ai";
 
 /// All host capabilities advertised by Audible's desktop client.
-pub const AUDIBLE_HOST_CAPABILITIES: [&str; 4] = [
+pub const AUDIBLE_HOST_CAPABILITIES: [&str; 5] = [
     CAP_MOD_STATE_WRITE,
     CAP_MATCH_BANNER,
     CAP_MATCH_SCORE,
     CAP_AUDIO_CUE,
+    CAP_WASM_AI,
 ];
 
 /// Hook ID fired when a play call is locked in and formations line up.
@@ -103,232 +111,6 @@ pub fn audible_host_capabilities() -> BTreeSet<String> {
         .collect()
 }
 
-/// Failure when emitting a command or vetoing from an [`AudibleHookContext`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HookEmitError {
-    /// Handlers in [`HookPhase::Observe`] are strictly read-only and may not emit commands.
-    ObservePhaseForbidden,
-    /// Only handlers in [`HookPhase::Before`] may veto an event.
-    VetoOnlyInBeforePhase,
-    /// Underlying [`CommandBuffer`] authorization, namespace, or budget failure.
-    Command(CommandError),
-}
-
-impl fmt::Display for HookEmitError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::ObservePhaseForbidden => {
-                f.write_str("observe-phase hook handlers are read-only and cannot emit commands")
-            }
-            Self::VetoOnlyInBeforePhase => {
-                f.write_str("only before-phase hook handlers may veto an event")
-            }
-            Self::Command(err) => err.fmt(f),
-        }
-    }
-}
-
-impl Error for HookEmitError {}
-
-impl From<CommandError> for HookEmitError {
-    fn from(err: CommandError) -> Self {
-        Self::Command(err)
-    }
-}
-
-/// Failure when spawning a `kit-script` coroutine on [`AudibleModRuntime`].
-#[derive(Debug)]
-pub enum SpawnScriptError {
-    /// `(layer, owner)` does not match the mounted [`PackOrderGraph`].
-    InvalidOwner {
-        /// Supplied load-order layer.
-        layer: usize,
-        /// Supplied pack identifier.
-        owner: PackId,
-        /// Authoritative pack identifier at `layer`, if any.
-        expected: Option<PackId>,
-    },
-    /// Underlying `kit-script` validation or scheduler limit error.
-    Scheduler(SchedulerError),
-}
-
-impl fmt::Display for SpawnScriptError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidOwner {
-                layer,
-                owner,
-                expected,
-            } => write!(
-                f,
-                "script owner `{owner}` does not match mounted pack at layer {layer} (expected {expected:?})"
-            ),
-            Self::Scheduler(err) => err.fmt(f),
-        }
-    }
-}
-
-impl Error for SpawnScriptError {}
-
-impl From<SchedulerError> for SpawnScriptError {
-    fn from(err: SchedulerError) -> Self {
-        Self::Scheduler(err)
-    }
-}
-
-/// Typed commands emitted by hooks and scripts into [`CommandBuffer`] and
-/// committed deterministically onto [`GameSession`] and [`ModStateFile`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AudibleCommand {
-    /// Set or clear a `<pack_id>:<name>` boolean flag in [`ModStateFile`].
-    SetFlag {
-        /// Namespaced state key (`<pack_id>:<name>`).
-        key: String,
-        /// Flag value.
-        value: bool,
-    },
-    /// Set a `<pack_id>:<name>` signed integer counter in [`ModStateFile`].
-    SetVar {
-        /// Namespaced state key (`<pack_id>:<name>`).
-        key: String,
-        /// Counter value.
-        value: i64,
-    },
-    /// Display a non-intrusive HUD banner overlay.
-    EmitBanner {
-        /// Banner headline.
-        title: String,
-        /// Banner detail text.
-        detail: String,
-        /// Display duration in unpaused 60 Hz ticks.
-        ticks: u16,
-    },
-    /// Queue a one-shot audio SFX cue.
-    PlaySfx(SfxCue),
-    /// Award bonus points to `side` in the current quarter (capped at [`MAX_BONUS_POINTS_PER_CMD`]).
-    AwardBonusPoints {
-        /// Receiving team side.
-        side: TeamSide,
-        /// Bonus points (`0..=MAX_BONUS_POINTS_PER_CMD`).
-        points: u16,
-    },
-}
-
-impl CommandPolicy for AudibleCommand {
-    fn required_capability(&self) -> Option<&str> {
-        match self {
-            Self::SetFlag { .. } | Self::SetVar { .. } => Some(CAP_MOD_STATE_WRITE),
-            Self::EmitBanner { .. } => Some(CAP_MATCH_BANNER),
-            Self::PlaySfx(_) => Some(CAP_AUDIO_CUE),
-            Self::AwardBonusPoints { .. } => Some(CAP_MATCH_SCORE),
-        }
-    }
-
-    fn state_key(&self) -> Option<&str> {
-        match self {
-            Self::SetFlag { key, .. } | Self::SetVar { key, .. } => Some(key.as_str()),
-            Self::EmitBanner { .. } | Self::PlaySfx(_) | Self::AwardBonusPoints { .. } => None,
-        }
-    }
-}
-
-/// Sealed context passed into an [`AudibleHookHandler`] during bounded event
-/// dispatch. Authorization metadata (`layer`, `owner`, `phase`, `granted`,
-/// `scope`, `commands`) is private so handlers can never spoof pack identity or
-/// bypass phase/capability/budget gates.
-pub struct AudibleHookContext<'a, 'b> {
-    layer: usize,
-    pack: &'a PackId,
-    phase: HookPhase,
-    granted: &'a CapabilitySet,
-    scope: &'a mut DispatchScope<'b>,
-    commands: &'a mut CommandBuffer<AudibleCommand>,
-    mod_state: &'a ModStateFile,
-    vetoed: bool,
-}
-
-impl AudibleHookContext<'_, '_> {
-    /// Authoritative load-order layer of the executing handler.
-    #[must_use]
-    pub const fn layer(&self) -> usize {
-        self.layer
-    }
-
-    /// Authoritative pack identifier of the executing handler.
-    #[must_use]
-    pub const fn owner(&self) -> &PackId {
-        self.pack
-    }
-
-    /// Active execution [`HookPhase`] of this handler invocation.
-    #[must_use]
-    pub const fn phase(&self) -> HookPhase {
-        self.phase
-    }
-
-    /// Read-only view of capabilities granted to [`Self::owner`].
-    #[must_use]
-    pub const fn granted(&self) -> &CapabilitySet {
-        self.granted
-    }
-
-    /// Read-only view of persistent mod state.
-    #[must_use]
-    pub const fn mod_state(&self) -> &ModStateFile {
-        self.mod_state
-    }
-
-    /// Whether a [`HookPhase::Before`] handler has vetoed this event.
-    #[must_use]
-    pub const fn is_vetoed(&self) -> bool {
-        self.vetoed
-    }
-
-    /// Vetoes the current event during [`HookPhase::Before`], suppressing
-    /// `Replace` and `After` phase handlers for this event.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`HookEmitError::VetoOnlyInBeforePhase`] outside [`HookPhase::Before`].
-    pub fn veto(&mut self) -> Result<(), HookEmitError> {
-        if self.phase != HookPhase::Before {
-            return Err(HookEmitError::VetoOnlyInBeforePhase);
-        }
-        self.vetoed = true;
-        Ok(())
-    }
-
-    /// Queues `command` under this handler's authoritative pack identity,
-    /// granted capabilities, and active event budget.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`HookEmitError::ObservePhaseForbidden`] during
-    /// [`HookPhase::Observe`], or [`HookEmitError::Command`] on missing
-    /// capability, foreign `<pack_id>:` namespace, or budget exhaustion.
-    pub fn emit(&mut self, command: AudibleCommand) -> Result<(), HookEmitError> {
-        if self.phase == HookPhase::Observe {
-            return Err(HookEmitError::ObservePhaseForbidden);
-        }
-        self.scope
-            .push_command(self.commands, self.layer, self.pack, self.granted, command)
-            .map_err(HookEmitError::Command)
-    }
-}
-
-/// Deterministic hook callback stored in [`HookRegistry`].
-pub type AudibleHookFn = Arc<dyn Fn(&MatchEvent, &mut AudibleHookContext<'_, '_>) + Send + Sync>;
-
-/// Wrapper around [`AudibleHookFn`] implementing [`fmt::Debug`].
-#[derive(Clone)]
-pub struct AudibleHookHandler(pub AudibleHookFn);
-
-impl fmt::Debug for AudibleHookHandler {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("AudibleHookHandler(..)")
-    }
-}
-
 /// Deterministic mod runtime attached to [`crate::game_host::GameHostState`].
 pub struct AudibleModRuntime {
     order: Option<PackOrderGraph>,
@@ -337,6 +119,7 @@ pub struct AudibleModRuntime {
     providers: ProviderRegistry<CpuPlaycallProvider>,
     shared_cpu_playcall: SharedCpuPlaycall,
     shared_rule_diagnostics: SharedRuleDiagnostics,
+    shared_mod_state: wasm_provider::SharedModStateSnapshot,
     scheduler: ScriptScheduler<AudibleScriptOp>,
     commands: CommandBuffer<AudibleCommand>,
     tracker: DispatchTracker,
@@ -357,6 +140,7 @@ impl AudibleModRuntime {
             providers: ProviderRegistry::new(),
             shared_cpu_playcall: Arc::new(RwLock::new(None)),
             shared_rule_diagnostics: Arc::new(Mutex::new(BTreeSet::new())),
+            shared_mod_state: Arc::new(RwLock::new(ModStateFile::empty())),
             scheduler: ScriptScheduler::new(SchedulerLimits::default()),
             commands: CommandBuffer::new(RuntimeBudget::default().max_commands_per_event),
             tracker: DispatchTracker::new(),
@@ -385,6 +169,7 @@ impl AudibleModRuntime {
             providers: ProviderRegistry::new(),
             shared_cpu_playcall: Arc::new(RwLock::new(None)),
             shared_rule_diagnostics: Arc::new(Mutex::new(BTreeSet::new())),
+            shared_mod_state: Arc::new(RwLock::new(ModStateFile::empty())),
             scheduler: ScriptScheduler::new(SchedulerLimits::default()),
             commands: CommandBuffer::new(RuntimeBudget::default().max_commands_per_event),
             tracker: DispatchTracker::new(),
@@ -425,6 +210,16 @@ impl AudibleModRuntime {
     #[must_use]
     pub fn shared_rule_diagnostics(&self) -> SharedRuleDiagnostics {
         Arc::clone(&self.shared_rule_diagnostics)
+    }
+
+    pub(super) fn shared_mod_state_snapshot(&self) -> wasm_provider::SharedModStateSnapshot {
+        Arc::clone(&self.shared_mod_state)
+    }
+
+    fn sync_mod_state_snapshot(&self) {
+        if let Ok(mut guard) = self.shared_mod_state.write() {
+            *guard = self.mod_state.clone();
+        }
     }
 
     /// Returns the granted [`CapabilitySet`] for `pack`.
@@ -515,9 +310,14 @@ impl AudibleModRuntime {
             lowered_scripts.push((script.layer, script.pack.clone(), prog));
         }
 
+        let staged_providers = wasm_provider::stage_wasm_providers(self, rules.wasm_providers())?;
+
         // All validation passed; commit atomically.
         if let Some(registry) = staged_hooks {
             self.set_hooks(registry);
+        }
+        if let Some(providers) = staged_providers {
+            self.set_providers(providers);
         }
         if !lowered_scripts.is_empty() {
             if self.scheduler.active_count() == 0 {
@@ -676,12 +476,14 @@ impl AudibleModRuntime {
                     if let Ok(state_key) = StateKey::parse(&key) {
                         self.mod_state.set_flag(&state_key, value);
                         self.mod_state_dirty = true;
+                        self.sync_mod_state_snapshot();
                     }
                 }
                 AudibleCommand::SetVar { key, value } => {
                     if let Ok(state_key) = StateKey::parse(&key) {
                         self.mod_state.set_var(&state_key, value);
                         self.mod_state_dirty = true;
+                        self.sync_mod_state_snapshot();
                     }
                 }
                 other => deferred.push((envelope.layer, envelope.pack, other)),
@@ -691,6 +493,7 @@ impl AudibleModRuntime {
             let granted = self.capabilities_for(&pack);
             let _ = self.commands.push(layer, &pack, &granted, cmd);
         }
+        self.sync_mod_state_snapshot();
     }
 
     /// Delivers a named signal to waiting coroutines.
@@ -757,18 +560,21 @@ impl AudibleModRuntime {
                 self.mod_state = parsed;
                 self.mod_state_dirty = false;
                 self.mod_state_locked = false;
+                self.sync_mod_state_snapshot();
                 Ok(true)
             }
             Ok(None) => {
                 self.mod_state = ModStateFile::empty();
                 self.mod_state_dirty = false;
                 self.mod_state_locked = false;
+                self.sync_mod_state_snapshot();
                 Ok(false)
             }
             Err(err) => {
                 self.mod_state = ModStateFile::empty();
                 self.mod_state_dirty = false;
                 self.mod_state_locked = true;
+                self.sync_mod_state_snapshot();
                 self.warnings.push(format!(
                     "mod state persistence locked after failed load: {err}"
                 ));
@@ -802,6 +608,11 @@ impl AudibleModRuntime {
         write_mod_state_file(&path, &self.mod_state)?;
         self.mod_state_dirty = false;
         Ok(())
+    }
+
+    /// Records a non-fatal runtime warning to be surfaced by host logs/CLI.
+    pub fn push_warning(&mut self, warning: impl Into<String>) {
+        self.warnings.push(warning.into());
     }
 
     /// Drains all non-fatal runtime warnings (faulted coroutines, hook budget
@@ -926,12 +737,14 @@ impl AudibleModRuntime {
                     if let Ok(state_key) = StateKey::parse(&key) {
                         self.mod_state.set_flag(&state_key, value);
                         self.mod_state_dirty = true;
+                        self.sync_mod_state_snapshot();
                     }
                 }
                 AudibleCommand::SetVar { key, value } => {
                     if let Ok(state_key) = StateKey::parse(&key) {
                         self.mod_state.set_var(&state_key, value);
                         self.mod_state_dirty = true;
+                        self.sync_mod_state_snapshot();
                     }
                 }
                 AudibleCommand::EmitBanner {

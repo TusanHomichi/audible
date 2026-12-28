@@ -37,6 +37,18 @@ pub const AUDIO_DIR: &str = "audio";
 /// Directory of optional retail presentation assets extracted from a user ROM.
 pub const RETAIL_DIR: &str = "retail";
 
+/// Directory of optional `.wgsl` presentation shader overrides (`assets/shaders/<slot>.wgsl`).
+pub const SHADERS_DIR: &str = "shaders";
+
+/// Directory of optional moddable UI font assets (`assets/fonts/<stem>.ttf|otf`).
+pub const FONTS_DIR: &str = "fonts";
+
+/// Directory of optional sandboxed WebAssembly subsystem modules (`assets/wasm/*.wasm`).
+///
+/// Intentionally excluded from [`PRESENTATION`] so packs providing WASM gameplay
+/// logic always isolate into a dedicated save profile.
+pub const WASM_DIR: &str = "wasm";
+
 /// CHR banks of 8 KiB, one sheet each.
 pub const CHR_BANKS: usize = 16;
 
@@ -46,9 +58,9 @@ pub fn chr_sheet(bank: usize) -> String {
     format!("{CHR_DIR}/bank_{bank:02}.png")
 }
 
-/// Assets that cannot change game state: the CHR tile sheets and audio
-/// overrides. An overlay that only replaces these keeps the save folder its
-/// root uses.
+/// Assets that cannot change game state: the CHR tile sheets, audio
+/// overrides, WGSL presentation shaders, and moddable UI fonts. An overlay
+/// that only replaces these keeps the save folder its root uses.
 pub const PRESENTATION: PresentationPolicy = PresentationPolicy {
     patterns: &[
         AssetPattern {
@@ -62,6 +74,14 @@ pub const PRESENTATION: PresentationPolicy = PresentationPolicy {
         AssetPattern {
             dir: RETAIL_DIR,
             extensions: &["json"],
+        },
+        AssetPattern {
+            dir: SHADERS_DIR,
+            extensions: &["wgsl"],
+        },
+        AssetPattern {
+            dir: FONTS_DIR,
+            extensions: &["ttf", "otf"],
         },
     ],
 };

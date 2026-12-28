@@ -6,6 +6,7 @@ use crate::expr_rules::{CompiledRules, RulesExprValidator};
 use crate::ext::{AudibleExt, CHR_BANKS, CHR_DIR, chr_sheet};
 use crate::finding::Finding;
 use crate::model::{self, League};
+use crate::presentation::{CompiledPresentation, PresentationValidator};
 use crate::{rules, spec};
 use kit_diag::{JsonPointer, SourceMap};
 use kit_pack::catalog::PackCatalog;
@@ -54,6 +55,8 @@ pub struct Mounted {
     pub chr: Vec<u8>,
     /// Compiled `kit-expr` gameplay formulas and rule tables (empty when unoverridden).
     pub rules: CompiledRules,
+    /// Validated `kit-ui` presentation themes and logical audio cue routing tables.
+    pub presentation: CompiledPresentation,
 }
 
 /// Opens the pack in directory `path`.
@@ -118,10 +121,15 @@ fn decode_league(content: &Content) -> Result<League, Vec<Finding>> {
     })
 }
 
-fn with_league_rules(options: &LoadOptions) -> LoadOptions {
+/// Returns a copy of `options` with Audible's built-in mount-time validation
+/// rules (`LeagueRules`, `RulesExprValidator`, and `PresentationValidator`)
+/// attached.
+#[must_use]
+pub fn load_options_with_rules(options: &LoadOptions) -> LoadOptions {
     let mut options = options.clone();
     options.rules.push(Arc::new(rules::LeagueRules));
     options.rules.push(Arc::new(RulesExprValidator));
+    options.rules.push(Arc::new(PresentationValidator));
     options
 }
 
@@ -129,11 +137,13 @@ fn finish_mount(content: Content) -> Result<Mounted, MountError> {
     let league = decode_league(&content).map_err(MountError::League)?;
     let chr = read_chr(&content, Vec::new()).map_err(MountError::League)?;
     let rules = CompiledRules::compile_from_content(&content).map_err(MountError::League)?;
+    let presentation = CompiledPresentation::from_content(&content).map_err(MountError::League)?;
     Ok(Mounted {
         content,
         league,
         chr,
         rules,
+        presentation,
     })
 }
 
@@ -148,7 +158,7 @@ pub fn load(
     options: &LoadOptions,
     sources: &mut SourceMap,
 ) -> Result<Mounted, MountError> {
-    let options = with_league_rules(options);
+    let options = load_options_with_rules(options);
     let content =
         kit_pack::load(&spec::content_spec(), packs, &options, sources).map_err(MountError::Kit)?;
     finish_mount(content)
@@ -167,7 +177,7 @@ pub fn load_plan(
     plan: &ResolvedPlan,
     options: &LoadOptions,
 ) -> Result<Mounted, MountError> {
-    let options = with_league_rules(options);
+    let options = load_options_with_rules(options);
     let content = catalog
         .load_plan(&spec::content_spec(), plan, &options)
         .map_err(MountError::Kit)?;
@@ -186,7 +196,7 @@ pub fn check_plan(
     plan: &ResolvedPlan,
     options: &LoadOptions,
 ) -> Result<Mounted, MountError> {
-    let options = with_league_rules(options);
+    let options = load_options_with_rules(options);
     let content = catalog
         .check_plan(&spec::content_spec(), plan, &options)
         .map_err(MountError::Kit)?;
