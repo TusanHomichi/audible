@@ -4,11 +4,12 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use audible_audio::{LiveRp2a03Command, LiveRp2a03Session, OutputFilter, render_nsf_pcm};
 use audible_core::{
-    AudioEvent, FrameBuffer, GameScreen, GameSession, MatchPhase, MusicTrack, NES_HEIGHT,
-    NES_WIDTH, Pad, StartStage, StartupCondition,
+    AudioEvent, FrameBuffer, GameScreen, GameSession, MatchPhase, MatchRules, MusicTrack,
+    NES_HEIGHT, NES_WIDTH, Pad, StartStage, StartupCondition,
 };
 use kit_pack::source::RelPath;
 
@@ -16,6 +17,7 @@ use crate::league_load::{
     audible_reserved_roots, discover_default_catalog, invalid_installed_root_error,
     load_catalog_plan, load_pack_stack,
 };
+use crate::mod_runtime::{AudibleModRuntime, PackMatchRules};
 
 /// Structured summary of a passing headless smoke check.
 #[derive(Debug, Clone)]
@@ -30,6 +32,8 @@ pub struct SmokeSummary {
     pub audio_peak: f32,
     /// Number of non-black pixels in the final `256 x 240` NES frame.
     pub lit_pixels: usize,
+    /// Non-fatal mod runtime warnings drained during the smoke run.
+    pub runtime_warnings: Vec<String>,
 }
 
 impl SmokeSummary {
@@ -123,7 +127,19 @@ pub fn run_pack_smoke_with_dump(
             ));
         }
     }
-    let mut session = GameSession::new(loaded.league, StartupCondition::ValidExisting);
+    let mut mod_runtime = AudibleModRuntime::from_content(&loaded.content, loaded.pack_grants)
+        .map_err(|err| format!("mod runtime order graph failed: {err}"))?;
+    mod_runtime
+        .install_declared_rules(&loaded.rules)
+        .map_err(|err| format!("failed to install declarative pack hooks/scripts: {err}"))?;
+    let rules: Arc<dyn MatchRules> = Arc::new(
+        PackMatchRules::new(Arc::new(loaded.rules)).with_shared_runtime(
+            mod_runtime.shared_cpu_playcall(),
+            mod_runtime.shared_rule_diagnostics(),
+        ),
+    );
+    let mut session =
+        GameSession::with_rules(loaded.league, StartupCondition::ValidExisting, rules);
     let mut apu = LiveRp2a03Session::new();
     let mut fb = FrameBuffer::new();
     let mut audio_events = 0usize;
@@ -132,6 +148,7 @@ pub fn run_pack_smoke_with_dump(
 
     let mut step_and_mix = |s: &mut GameSession, pad: Pad| -> Result<(), String> {
         s.step(pad);
+        mod_runtime.on_tick(s);
         for ev in s.drain_audio_events() {
             audio_events += 1;
             match ev {
@@ -242,11 +259,17 @@ pub fn run_pack_smoke_with_dump(
         ));
     }
 
+    let runtime_warnings = mod_runtime.drain_warnings();
+    for warning in &runtime_warnings {
+        eprintln!("smoke warning: {warning}");
+    }
+
     Ok(SmokeSummary {
         pack_name,
         frames_stepped: session.frame(),
         audio_events,
         audio_peak,
         lit_pixels,
+        runtime_warnings,
     })
 }

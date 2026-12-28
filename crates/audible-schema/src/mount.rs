@@ -2,6 +2,7 @@
 //! its CHR sheets.
 
 use crate::chr;
+use crate::expr_rules::{CompiledRules, RulesExprValidator};
 use crate::ext::{AudibleExt, CHR_BANKS, CHR_DIR, chr_sheet};
 use crate::finding::Finding;
 use crate::model::{self, League};
@@ -51,6 +52,8 @@ pub struct Mounted {
     pub league: League,
     /// The decoded character banks in order, including art replacements.
     pub chr: Vec<u8>,
+    /// Compiled `kit-expr` gameplay formulas and rule tables (empty when unoverridden).
+    pub rules: CompiledRules,
 }
 
 /// Opens the pack in directory `path`.
@@ -118,16 +121,19 @@ fn decode_league(content: &Content) -> Result<League, Vec<Finding>> {
 fn with_league_rules(options: &LoadOptions) -> LoadOptions {
     let mut options = options.clone();
     options.rules.push(Arc::new(rules::LeagueRules));
+    options.rules.push(Arc::new(RulesExprValidator));
     options
 }
 
 fn finish_mount(content: Content) -> Result<Mounted, MountError> {
     let league = decode_league(&content).map_err(MountError::League)?;
     let chr = read_chr(&content, Vec::new()).map_err(MountError::League)?;
+    let rules = CompiledRules::compile_from_content(&content).map_err(MountError::League)?;
     Ok(Mounted {
         content,
         league,
         chr,
+        rules,
     })
 }
 

@@ -48,6 +48,7 @@ pub mod ppu;
 pub mod ppu2c02;
 pub mod retail;
 mod retail_render;
+pub mod rules;
 pub mod save;
 pub mod start;
 
@@ -71,6 +72,7 @@ pub use ppu2c02::{CHR_1K_BYTES, Ppu2C02, ScanlineBand};
 pub use retail::{
     RetailBlock4x4, RetailHelmet, RetailNsfTracks, RetailPalettes, RetailPresentation,
 };
+pub use rules::{CpuPlayChoice, MatchEvent, MatchRules, ScoreKind, VanillaRules};
 pub use save::{
     SAVE_CHECKSUM_RANGE, SAVE_HEADER_LEN, SAVE_HEADER_RANGE, SAVE_PROTECTED_SPANS, SAVE_RAM_LEN,
     SaveClassifier, SaveError,

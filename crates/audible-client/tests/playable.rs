@@ -46,12 +46,10 @@ fn bevy_fixed_update_drives_sandbox_game_from_power_on_to_live_match() {
     app.add_plugins((TimePlugin, InputPlugin))
         .insert_resource(Time::<Fixed>::from_hz(DEFAULT_FIXED_HZ))
         .insert_resource(TimeUpdateStrategy::FixedTimesteps(0))
-        .insert_resource(GameHostState::from_loaded(
-            loaded,
-            StartupCondition::ValidExisting,
-            store,
-            None,
-        ))
+        .insert_resource(
+            GameHostState::from_loaded(loaded, StartupCondition::ValidExisting, store, None)
+                .expect("build host state"),
+        )
         .add_systems(FixedUpdate, step_game_session);
 
     let mut feeder = KeyboardEdgeFeeder::new();
@@ -175,7 +173,8 @@ fn loaded_league_exposes_save_plan_and_deterministic_stack_fingerprint() {
     );
     let expected_fp = first_fp.clone();
     let expected_save = first.save_plan.clone();
-    let host = GameHostState::from_loaded(first, StartupCondition::ValidExisting, store, None);
+    let host = GameHostState::from_loaded(first, StartupCondition::ValidExisting, store, None)
+        .expect("build host state");
     assert_eq!(host.save_plan(), Some(&expected_save));
     assert_eq!(host.stack_fingerprint(), Some(&expected_fp));
     assert_eq!(host.stack_fingerprint_error(), None);
@@ -634,7 +633,8 @@ fn unreadable_audio_file_preserves_fingerprint_error_while_playback_falls_back()
         &tmp.path().join("settings.json"),
         &MigrationContext::default(),
     );
-    let host = GameHostState::from_loaded(loaded, StartupCondition::ValidExisting, store, None);
+    let host = GameHostState::from_loaded(loaded, StartupCondition::ValidExisting, store, None)
+        .expect("build host state");
     assert!(host.stack_fingerprint().is_none());
     assert!(host.stack_fingerprint_error().is_some());
 }

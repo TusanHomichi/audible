@@ -3,15 +3,16 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use audible_core::{
-    AllStarSlot, FormationSet, KitPalette, LeagueData, OffenseStyle, PlayMenuEntry, PlayerData,
-    RetailBlock4x4, RetailHelmet, RetailNsfTracks, RetailPalettes, RetailPresentation,
-    ScheduleGame, TeamData, TeamUniform,
+    AllStarSlot, FormationSet, KitPalette, LeagueData, MatchRules, OffenseStyle, PlayMenuEntry,
+    PlayerData, RetailBlock4x4, RetailHelmet, RetailNsfTracks, RetailPalettes, RetailPresentation,
+    ScheduleGame, TeamData, TeamUniform, VanillaRules,
 };
 use audible_schema::model::{BaseFormation, OffensePreference, Player, Role, Team};
 use audible_schema::mount::{self, Mounted};
-use audible_schema::{AudibleExt, League, PRESENTATION};
+use audible_schema::{AudibleExt, CompiledRules, League, PRESENTATION};
 use kit_pack::catalog::PackCatalog;
 use kit_pack::discovery::{IgnoredReason, ScanPath};
 use kit_pack::loader::{Content, LoadOptions, StackFingerprint};
@@ -19,7 +20,10 @@ use kit_pack::manifest::{PackId, PackKind, Relations};
 use kit_pack::resolver::{ModInfo, PlanStatus, ResolvedPlan};
 use kit_pack::saves::{self, SavePlan};
 use kit_pack::source::RelPath;
+use kit_runtime::CapabilitySet;
 use serde::Deserialize;
+
+use crate::mod_runtime::{PackMatchRules, audible_host_capabilities};
 
 /// Loaded pack stack ready for [`audible_core::GameSession`] and [`audible_audio::AudioRouter`].
 pub struct LoadedLeague {
@@ -37,6 +41,25 @@ pub struct LoadedLeague {
     /// hashing (for example when playback falls back past an unreadable audio
     /// file).
     pub stack_fingerprint: Result<StackFingerprint, String>,
+    /// Compiled `kit-expr` gameplay formulas and rule tables (empty when unoverridden).
+    pub rules: CompiledRules,
+    /// Granted [`CapabilitySet`] per mounted pack (intersection of Audible's
+    /// host capabilities and each pack's declared capabilities).
+    pub pack_grants: BTreeMap<PackId, CapabilitySet>,
+}
+
+impl LoadedLeague {
+    /// Returns a [`MatchRules`] implementation backed by this pack stack's
+    /// compiled `kit-expr` overrides, or zero-overhead [`VanillaRules`] when
+    /// no pack overrode any formula or rule table.
+    #[must_use]
+    pub fn match_rules(&self) -> Arc<dyn MatchRules> {
+        if self.rules.is_empty() {
+            Arc::new(VanillaRules)
+        } else {
+            Arc::new(PackMatchRules::new(Arc::new(self.rules.clone())))
+        }
+    }
 }
 
 /// Built-in root pack IDs reserved by Audible (`base` and `sandbox`) so a mod
@@ -262,7 +285,21 @@ pub fn load_catalog_plan(
             })
         })
         .collect();
-    let mounted = mount::load_plan(catalog, plan, &LoadOptions::default())
+    let host_caps = audible_host_capabilities();
+    let mut pack_grants = BTreeMap::new();
+    for id in &plan.load_order {
+        if let Some(found) = catalog.get(id) {
+            pack_grants.insert(
+                id.clone(),
+                CapabilitySet::granted(&host_caps, &found.pack.manifest.capabilities),
+            );
+        }
+    }
+    let load_options = LoadOptions {
+        host_caps,
+        ..LoadOptions::default()
+    };
+    let mounted = mount::load_plan(catalog, plan, &load_options)
         .map_err(|err| err.render(catalog.sources()))?;
     let league = mounted_to_league_data(&mounted, pack_name)?;
     let save_plan = saves::save_plan(&mounted.content, &PRESENTATION);
@@ -276,6 +313,8 @@ pub fn load_catalog_plan(
         pack_paths,
         save_plan,
         stack_fingerprint,
+        rules: mounted.rules,
+        pack_grants,
     })
 }
 

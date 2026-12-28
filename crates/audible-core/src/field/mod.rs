@@ -9,10 +9,13 @@
 //! Away offense drives left-to-right (`+x`, scoring at `x >= 110.0`); Home
 //! offense drives right-to-left (`-x`, scoring at `x <= 10.0`).
 
+use std::sync::Arc;
+
 use self::physics::next_rng;
 use crate::audio::{AudioEvent, MusicTrack, SfxCue};
 use crate::league::{KitPalette, LeagueData, PlayMenuEntry, TeamData};
 use crate::pad::Pad;
+use crate::rules::{MatchEvent, MatchRules, VanillaRules};
 mod physics;
 mod play;
 mod render;
@@ -443,10 +446,17 @@ pub struct MatchState {
     prev_pad_p2: Pad,
     /// Monotonic match frame counter.
     frame: u64,
+    /// Deterministic gameplay formula and rule-table seam (defaults to [`VanillaRules`]).
+    rules: Arc<dyn MatchRules>,
+    /// Match lifecycle events emitted since the last drain.
+    events: Vec<MatchEvent>,
+    /// Non-intrusive mod banner HUD overlay (`title`, `detail`, remaining unpaused ticks).
+    mod_banner: Option<(String, String, u16)>,
 }
 
 impl MatchState {
-    /// Creates a new football match from `league` between `away` and `home`.
+    /// Creates a new football match from `league` between `away` and `home`
+    /// using [`VanillaRules`].
     #[must_use]
     pub fn new(
         league: &LeagueData,
@@ -454,6 +464,20 @@ impl MatchState {
         home: TeamData,
         control: ControlMode,
         seed: u64,
+    ) -> Self {
+        Self::with_rules(league, away, home, control, seed, Arc::new(VanillaRules))
+    }
+
+    /// Creates a new football match with a custom deterministic [`MatchRules`]
+    /// implementation (for example compiled `kit-expr` pack overrides).
+    #[must_use]
+    pub fn with_rules(
+        league: &LeagueData,
+        away: TeamData,
+        home: TeamData,
+        control: ControlMode,
+        seed: u64,
+        rules: Arc<dyn MatchRules>,
     ) -> Self {
         let away_id = usize::from(away.id);
         let home_id = usize::from(home.id);
@@ -506,9 +530,50 @@ impl MatchState {
             prev_pad: Pad::EMPTY,
             prev_pad_p2: Pad::EMPTY,
             frame: 0,
+            rules,
+            events: Vec::new(),
+            mod_banner: None,
         };
         m.spawn_kickoff_formation(first_kicker);
         m
+    }
+
+    /// Drains all deterministic [`MatchEvent`]s emitted since the last drain.
+    pub fn drain_match_events(&mut self) -> Vec<MatchEvent> {
+        core::mem::take(&mut self.events)
+    }
+
+    /// Awards host/mod-granted bonus points to `side` in the current quarter.
+    ///
+    /// Returns `false` without mutating scores once the match has reached
+    /// [`MatchPhase::FinalScore`].
+    pub fn award_bonus_points(&mut self, side: TeamSide, points: u16) -> bool {
+        if self.is_finished() {
+            return false;
+        }
+        if points == 0 {
+            return true;
+        }
+        let q = usize::from(self.quarter.saturating_sub(1)).min(4);
+        let stats = self.stats_mut(side);
+        stats.score = stats.score.saturating_add(points);
+        stats.quarter_points[q] = stats.quarter_points[q].saturating_add(points);
+        true
+    }
+
+    /// Displays a non-intrusive mod banner HUD overlay without altering
+    /// [`Self::phase`], pause handling, play selections, or RNG state.
+    pub fn show_mod_banner(&mut self, title: &str, detail: &str, ticks: u16) -> bool {
+        self.mod_banner = Some((title.to_owned(), detail.to_owned(), ticks.max(1)));
+        true
+    }
+
+    /// Returns the active non-intrusive mod banner overlay `(title, detail, remaining_ticks)`, if any.
+    #[must_use]
+    pub fn mod_banner(&self) -> Option<(&str, &str, u16)> {
+        self.mod_banner
+            .as_ref()
+            .map(|(title, detail, ticks)| (title.as_str(), detail.as_str(), *ticks))
     }
 
     /// Returns whether the match has reached [`MatchPhase::FinalScore`].
@@ -657,6 +722,13 @@ impl MatchState {
         }
         if self.paused {
             return;
+        }
+        if let Some((_, _, ref mut ticks)) = self.mod_banner {
+            if *ticks <= 1 {
+                self.mod_banner = None;
+            } else {
+                *ticks -= 1;
+            }
         }
 
         let phase = self.phase.clone();

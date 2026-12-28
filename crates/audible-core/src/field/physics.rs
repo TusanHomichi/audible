@@ -7,6 +7,7 @@ use super::{
 use crate::audio::{AudioEvent, MusicTrack, SfxCue};
 use crate::pad::Pad;
 use crate::ppu::NES_WIDTH;
+use crate::rules::{MatchEvent, ScoreKind};
 
 impl MatchState {
     #[allow(clippy::too_many_arguments)]
@@ -147,7 +148,18 @@ impl MatchState {
             if !is_kick_return {
                 self.record_yardage(offense, yards);
             }
-            self.add_points(offense, 6);
+            let td_pts = self.rules.score_points(ScoreKind::Touchdown);
+            self.add_points(offense, ScoreKind::Touchdown, td_pts);
+            if !is_kick_return {
+                self.events.push(MatchEvent::PlayEnd {
+                    offense,
+                    gain: yards,
+                    first_down: true,
+                    turnover: false,
+                    incomplete: false,
+                    sack: false,
+                });
+            }
             audio.push(AudioEvent::PlaySfx(SfxCue::CrowdCheer));
             audio.push(AudioEvent::PlayMusic(MusicTrack::Touchdown));
             let scorer = self
@@ -200,14 +212,12 @@ impl MatchState {
             };
             if d <= tackle_radius {
                 let def_hit = self.actors[def_i].hit_power;
-                let break_chance = if self.control.is_human(offense) && off_pressed.contains(Pad::A)
-                {
-                    (22 + carrier_pow / 3).saturating_sub(def_hit / 4)
-                } else {
-                    (12 + carrier_pow / 4).saturating_sub(def_hit / 4)
-                };
+                let stiff_arm = self.control.is_human(offense) && off_pressed.contains(Pad::A);
+                let break_chance = self
+                    .rules
+                    .break_tackle_chance(carrier_pow, def_hit, stiff_arm);
                 let roll = (next_rng(&mut self.rng) % 100) as u8;
-                if roll < break_chance.min(48) {
+                if roll < break_chance {
                     // Broken tackle! Stun defender briefly.
                     self.actors[def_i].stun_timer = 32;
                     audio.push(AudioEvent::PlaySfx(SfxCue::BreakTackle));
@@ -218,15 +228,24 @@ impl MatchState {
 
                 // Rare fumble check
                 let fumble_roll = (next_rng(&mut self.rng) % 100) as u8;
-                let fumble_threshold = def_hit.saturating_sub(carrier_ctrl) / 8;
-                if !is_kick_return && fumble_roll < fumble_threshold.min(4) {
+                let fumble_threshold = self.rules.fumble_chance(def_hit, carrier_ctrl);
+                if !is_kick_return && fumble_roll < fumble_threshold {
                     self.stats_mut(offense).turnovers += 1;
+                    let gain = ((cx - self.los_x) * dir).round() as i32;
                     let new_off = offense.other();
                     self.possession = new_off;
                     self.down = 1;
                     self.los_x = cx.clamp(LEFT_GOAL_X + 2.0, RIGHT_GOAL_X - 2.0);
                     self.first_down_x =
                         (self.los_x + new_off.dir() * 10.0).clamp(LEFT_GOAL_X, RIGHT_GOAL_X);
+                    self.events.push(MatchEvent::PlayEnd {
+                        offense,
+                        gain,
+                        first_down: false,
+                        turnover: true,
+                        incomplete: false,
+                        sack: false,
+                    });
                     audio.push(AudioEvent::PlayMusic(MusicTrack::Turnover));
                     self.enter_banner(
                         "FUMBLE!",
@@ -395,10 +414,20 @@ impl MatchState {
                 || (offense == TeamSide::Home && spot_x >= RIGHT_GOAL_X));
         if is_safety {
             let defense = offense.other();
-            self.add_points(defense, 2);
+            let safety_pts = self.rules.score_points(ScoreKind::Safety);
+            self.add_points(defense, ScoreKind::Safety, safety_pts);
+            let gain = ((spot_x - self.los_x) * dir).round() as i32;
+            self.events.push(MatchEvent::PlayEnd {
+                offense,
+                gain,
+                first_down: false,
+                turnover: true,
+                incomplete: false,
+                sack: is_sack,
+            });
             audio.push(AudioEvent::PlaySfx(SfxCue::CrowdCheer));
             self.enter_banner(
-                "SAFETY! +2 PTS",
+                &format!("SAFETY! +{safety_pts} PTS"),
                 &format!("{} DEFENSE SCORES", self.team(defense).code),
                 100,
                 PostBannerAction::Kickoff {
@@ -453,6 +482,14 @@ impl MatchState {
             self.down = 1;
             self.first_down_x =
                 (self.los_x + new_off.dir() * 10.0).clamp(LEFT_GOAL_X, RIGHT_GOAL_X);
+            self.events.push(MatchEvent::PlayEnd {
+                offense,
+                gain,
+                first_down: false,
+                turnover: true,
+                incomplete,
+                sack: is_sack,
+            });
             audio.push(AudioEvent::PlayMusic(MusicTrack::Turnover));
             self.enter_banner(
                 "TURNOVER ON DOWNS",
@@ -464,6 +501,14 @@ impl MatchState {
             return;
         }
 
+        self.events.push(MatchEvent::PlayEnd {
+            offense,
+            gain,
+            first_down: got_first,
+            turnover: false,
+            incomplete,
+            sack: is_sack,
+        });
         self.enter_banner(&title, &detail, 70, PostBannerAction::PlayCall, audio);
     }
 
@@ -482,7 +527,7 @@ impl MatchState {
             TeamSide::Home => self.los_x - LEFT_GOAL_X,
         };
         let accuracy_err = (i32::from(meter) - 50).abs();
-        let max_range = 30.0 + f32::from(kicker.kicking_ability) * 0.30;
+        let max_range = self.rules.field_goal_max_range(kicker.kicking_ability);
         let good = if is_pat {
             accuracy_err <= 36
         } else if is_fg {
@@ -529,11 +574,12 @@ impl MatchState {
         self.ball.in_flight = false;
         if is_pat {
             if good {
-                self.add_points(offense, 1);
+                let pat_pts = self.rules.score_points(ScoreKind::ExtraPoint);
+                self.add_points(offense, ScoreKind::ExtraPoint, pat_pts);
                 audio.push(AudioEvent::PlaySfx(SfxCue::CrowdCheer));
                 self.enter_banner(
                     "EXTRA POINT GOOD!",
-                    &format!("{} +1 PT", self.team(offense).code),
+                    &format!("{} +{pat_pts} PT", self.team(offense).code),
                     80,
                     PostBannerAction::Kickoff {
                         kicking_side: offense,
@@ -556,12 +602,13 @@ impl MatchState {
         }
         if is_fg {
             if good {
-                self.add_points(offense, 3);
+                let fg_pts = self.rules.score_points(ScoreKind::FieldGoal);
+                self.add_points(offense, ScoreKind::FieldGoal, fg_pts);
                 audio.push(AudioEvent::PlaySfx(SfxCue::CrowdCheer));
                 audio.push(AudioEvent::PlayMusic(MusicTrack::Touchdown));
                 self.enter_banner(
                     "FIELD GOAL GOOD!",
-                    &format!("{} +3 PTS", self.team(offense).code),
+                    &format!("{} +{fg_pts} PTS", self.team(offense).code),
                     90,
                     PostBannerAction::Kickoff {
                         kicking_side: offense,
@@ -751,11 +798,18 @@ impl MatchState {
         };
     }
 
-    fn add_points(&mut self, side: TeamSide, pts: u16) {
+    fn add_points(&mut self, side: TeamSide, kind: ScoreKind, pts: u16) {
         let q = usize::from(self.quarter.saturating_sub(1)).min(4);
         let stats = self.stats_mut(side);
-        stats.score += pts;
-        stats.quarter_points[q] += pts;
+        stats.score = stats.score.saturating_add(pts);
+        stats.quarter_points[q] = stats.quarter_points[q].saturating_add(pts);
+        self.events.push(MatchEvent::Score {
+            side,
+            kind,
+            points: pts,
+            away_score: self.away_stats.score,
+            home_score: self.home_stats.score,
+        });
     }
 
     fn record_yardage(&mut self, side: TeamSide, yards: i32) {
@@ -800,10 +854,6 @@ impl MatchState {
         let side_yd = if yd <= 50 { yd } else { 100 - yd };
         format!("{} BALL AT {}", self.team(offense).code, side_yd)
     }
-}
-
-pub(super) fn rating_to_speed(rating: u8) -> f32 {
-    0.095 + (f32::from(rating.clamp(6, 100)) / 100.0) * 0.085
 }
 
 pub(super) fn dpad_vec(pad: Pad) -> (f32, f32) {

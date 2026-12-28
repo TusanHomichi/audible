@@ -1,0 +1,454 @@
+//! Declarative pack hook and coroutine script specifications parsed from
+//! `rules/*.json` and validated at mount time.
+
+use std::collections::BTreeMap;
+
+use kit_expr::{CompileLimits, HostRegistry, Program, Signature, ValTy, compile};
+use kit_pack::error::Seg;
+use kit_pack::key::Key;
+use kit_pack::loader::Finding as PackFinding;
+use kit_pack::manifest::PackId;
+use kit_pack::node::Node;
+use serde_json::Value;
+
+/// Declarative command emitted by a pack hook defined in `rules/*.json`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeclaredCommand {
+    /// No-op command (valid in `observe` and `register` phases).
+    None,
+    /// Set or clear a `<pack_id>:<name>` flag.
+    SetFlag {
+        /// Namespaced state key.
+        key: String,
+        /// Flag value.
+        flag: bool,
+    },
+    /// Set a `<pack_id>:<name>` signed integer counter.
+    SetVar {
+        /// Namespaced state key.
+        key: String,
+        /// Counter value.
+        value: i64,
+    },
+    /// Display a non-intrusive mod banner overlay.
+    EmitBanner {
+        /// Banner headline.
+        title: String,
+        /// Banner detail line.
+        detail: String,
+        /// Display duration in unpaused 60 Hz ticks.
+        ticks: u16,
+    },
+    /// Queue a named one-shot SFX cue.
+    PlaySfx {
+        /// Canonical SFX cue name (e.g. `"crowd_cheer"`, `"first_down"`).
+        sfx: String,
+    },
+    /// Award bonus points to `"away"` or `"home"`.
+    AwardBonusPoints {
+        /// Side name (`"away"` or `"home"`).
+        side: String,
+        /// Points to award (`0..=100`).
+        points: u16,
+    },
+}
+
+/// Validated declarative hook registration sourced from a pack's `rules/*.json`.
+#[derive(Debug, Clone)]
+pub struct DeclaredHook {
+    /// Load-order layer owning this hook declaration.
+    pub layer: usize,
+    /// Pack identifier owning this hook declaration.
+    pub pack: PackId,
+    /// Unique handler identifier (map key in `"hooks"`).
+    pub id: String,
+    /// Hook point identifier (`"match.on_play_start"`, `"match.on_snap"`,
+    /// `"match.on_play_end"`, or `"match.on_score"`).
+    pub hook: String,
+    /// Execution phase (`"observe"`, `"before"`, `"replace"`, `"after"`, or `"register"`).
+    pub phase: String,
+    /// Deterministic priority within the phase (higher runs first).
+    pub priority: i32,
+    /// Optional compiled `kit-expr` boolean predicate gating execution.
+    pub when: Option<Program>,
+    /// Command to emit when triggered.
+    pub command: DeclaredCommand,
+}
+
+/// One step inside a declarative pack coroutine script in `rules/*.json`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeclaredScriptStep {
+    /// Suspend until a named match signal arrives (payload discarded).
+    WaitSignal {
+        /// Signal name (e.g. `"match.on_snap"`).
+        signal: String,
+    },
+    /// Suspend for `ticks` scheduler ticks.
+    WaitTicks {
+        /// Tick count (`1..=600`).
+        ticks: u32,
+    },
+    /// Write a `<pack_id>:<name>` flag.
+    WriteFlag {
+        /// Namespaced state key.
+        key: String,
+        /// Flag value.
+        flag: bool,
+    },
+    /// Write a `<pack_id>:<name>` counter variable.
+    WriteVar {
+        /// Namespaced state key.
+        key: String,
+        /// Counter value.
+        value: i64,
+    },
+    /// Emit a non-intrusive mod banner.
+    EmitBanner {
+        /// Banner headline.
+        title: String,
+        /// Banner detail line.
+        detail: String,
+        /// Display duration in unpaused ticks.
+        ticks: u16,
+    },
+    /// Play a named one-shot SFX cue.
+    PlaySfx {
+        /// Canonical SFX cue name.
+        sfx: String,
+    },
+    /// Award bonus points to `"away"` or `"home"`.
+    AwardBonusPoints {
+        /// Side name (`"away"` or `"home"`).
+        side: String,
+        /// Bonus points (`0..=100`).
+        points: u16,
+    },
+}
+
+/// Validated declarative coroutine script sourced from a pack's `rules/*.json`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclaredScript {
+    /// Load-order layer owning this script declaration.
+    pub layer: usize,
+    /// Pack identifier owning this script declaration.
+    pub pack: PackId,
+    /// Script identifier (map key in `"scripts"`).
+    pub id: String,
+    /// Ordered steps lowered into a `kit_script::ScriptProgram`.
+    pub steps: Vec<DeclaredScriptStep>,
+}
+
+/// All declared schema field names on a `rules/*.json` hook entry.
+pub(crate) const HOOK_ROW_FIELDS: &[&str] = &[
+    "hook", "phase", "priority", "when", "command", "key", "flag", "value", "title", "detail",
+    "ticks", "sfx", "side", "points",
+];
+
+/// All declared schema field names on a `rules/*.json` script entry.
+pub(crate) const SCRIPT_ROW_FIELDS: &[&str] = &["steps"];
+
+/// Intermediate unowned hook spec parsed from one `rules/*.json` row.
+#[derive(Debug, Clone)]
+pub(crate) struct RawHookSpec {
+    pub(crate) hook: String,
+    pub(crate) phase: String,
+    pub(crate) priority: i32,
+    pub(crate) when_src: Option<String>,
+    pub(crate) command: DeclaredCommand,
+    pub(crate) field_names: Vec<String>,
+    pub(crate) canonical_bytes: Vec<u8>,
+}
+
+/// Intermediate unowned script spec parsed from one `rules/*.json` row.
+#[derive(Debug, Clone)]
+pub(crate) struct RawScriptSpec {
+    pub(crate) steps: Vec<DeclaredScriptStep>,
+    pub(crate) field_names: Vec<String>,
+    pub(crate) canonical_bytes: Vec<u8>,
+}
+
+/// Returns the typed `kit-expr` predicate [`Signature`] for a hook point's
+/// `when` clause in the given execution `phase`.
+///
+/// [`HookPhase::Register`] (`"register"`) runs at mount/startup before any
+/// match event exists, so it uses a zero-parameter boolean signature.
+#[must_use]
+pub fn hook_when_signature(hook: &str, phase: &str) -> Signature {
+    if phase == "register" {
+        return Signature::new(ValTy::Bool);
+    }
+    match hook {
+        "match.on_play_start" => Signature::new(ValTy::Bool)
+            .param("down", ValTy::Int)
+            .param("yards_to_go", ValTy::Int)
+            .param("play_slot", ValTy::Int)
+            .param("play_guessed", ValTy::Bool),
+        "match.on_snap" => Signature::new(ValTy::Bool)
+            .param("play_slot", ValTy::Int)
+            .param("is_pass", ValTy::Bool)
+            .param("play_guessed", ValTy::Bool),
+        "match.on_play_end" => Signature::new(ValTy::Bool)
+            .param("gain", ValTy::Int)
+            .param("first_down", ValTy::Bool)
+            .param("turnover", ValTy::Bool)
+            .param("incomplete", ValTy::Bool)
+            .param("sack", ValTy::Bool),
+        "match.on_score" => Signature::new(ValTy::Bool)
+            .param("points", ValTy::Int)
+            .param("away_score", ValTy::Int)
+            .param("home_score", ValTy::Int),
+        _ => Signature::new(ValTy::Bool),
+    }
+}
+
+fn str_field<'a>(row: &'a BTreeMap<String, Node>, name: &str) -> Option<&'a str> {
+    match row.get(name) {
+        Some(Node::Prim(Value::String(s))) => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+fn bool_field(row: &BTreeMap<String, Node>, name: &str) -> Option<bool> {
+    match row.get(name) {
+        Some(Node::Prim(Value::Bool(b))) => Some(*b),
+        _ => None,
+    }
+}
+
+fn i64_field(row: &BTreeMap<String, Node>, name: &str) -> Option<i64> {
+    match row.get(name) {
+        Some(Node::Prim(Value::Number(n))) => n.as_i64(),
+        _ => None,
+    }
+}
+
+fn parse_declared_command(
+    row: &BTreeMap<String, Node>,
+    op_field: &str,
+) -> Result<DeclaredCommand, String> {
+    let op = str_field(row, op_field).ok_or_else(|| format!("missing `{op_field}`"))?;
+    match op {
+        "none" => Ok(DeclaredCommand::None),
+        "set_flag" | "write_flag" => {
+            let key = str_field(row, "key")
+                .ok_or_else(|| format!("`{op}` requires string field `key`"))?;
+            let flag = bool_field(row, "flag").unwrap_or(true);
+            Ok(DeclaredCommand::SetFlag {
+                key: key.to_owned(),
+                flag,
+            })
+        }
+        "set_var" | "write_var" => {
+            let key = str_field(row, "key")
+                .ok_or_else(|| format!("`{op}` requires string field `key`"))?;
+            let value = i64_field(row, "value").unwrap_or(0);
+            Ok(DeclaredCommand::SetVar {
+                key: key.to_owned(),
+                value,
+            })
+        }
+        "emit_banner" => {
+            let title = str_field(row, "title")
+                .ok_or_else(|| "`emit_banner` requires string field `title`".to_owned())?;
+            let detail = str_field(row, "detail").unwrap_or("");
+            let ticks = i64_field(row, "ticks").unwrap_or(60).clamp(1, 600) as u16;
+            Ok(DeclaredCommand::EmitBanner {
+                title: title.to_owned(),
+                detail: detail.to_owned(),
+                ticks,
+            })
+        }
+        "play_sfx" => {
+            let sfx = str_field(row, "sfx")
+                .ok_or_else(|| "`play_sfx` requires string field `sfx`".to_owned())?;
+            Ok(DeclaredCommand::PlaySfx {
+                sfx: sfx.to_owned(),
+            })
+        }
+        "award_bonus_points" => {
+            let side = str_field(row, "side").ok_or_else(|| {
+                "`award_bonus_points` requires `side` (\"away\"|\"home\")".to_owned()
+            })?;
+            let points = i64_field(row, "points")
+                .ok_or_else(|| "`award_bonus_points` requires integer `points`".to_owned())?
+                .clamp(0, 100) as u16;
+            Ok(DeclaredCommand::AwardBonusPoints {
+                side: side.to_owned(),
+                points,
+            })
+        }
+        other => Err(format!("unsupported command `{other}`")),
+    }
+}
+
+pub(crate) fn extract_hooks(node: &Node) -> (BTreeMap<String, RawHookSpec>, Vec<PackFinding>) {
+    let mut out = BTreeMap::new();
+    let mut findings = Vec::new();
+    let Node::Struct(fields) = node else {
+        return (out, findings);
+    };
+    let Some(Node::Table(table)) = fields.get("hooks") else {
+        return (out, findings);
+    };
+    for (k, v) in &table.rows {
+        let id = k.to_string();
+        let Node::Struct(row) = v else {
+            continue;
+        };
+        let Some(hook) = str_field(row, "hook") else {
+            continue;
+        };
+        let Some(phase) = str_field(row, "phase") else {
+            continue;
+        };
+        let priority = i64_field(row, "priority")
+            .and_then(|v| i32::try_from(v).ok())
+            .unwrap_or(0);
+        let when_src = str_field(row, "when").map(str::to_owned);
+        if let Some(ref src) = when_src {
+            let sig = hook_when_signature(hook, phase);
+            if let Err(err) = compile(src, &sig, &HostRegistry::new(), &CompileLimits::default()) {
+                findings.push(PackFinding {
+                    at: vec![
+                        Seg::Field("hooks".to_owned()),
+                        Seg::Key(Key::str(&id)),
+                        Seg::Field("when".to_owned()),
+                    ],
+                    message: err.to_string(),
+                });
+                continue;
+            }
+        }
+        let command = match parse_declared_command(row, "command") {
+            Ok(cmd) => cmd,
+            Err(msg) => {
+                findings.push(PackFinding {
+                    at: vec![
+                        Seg::Field("hooks".to_owned()),
+                        Seg::Key(Key::str(&id)),
+                        Seg::Field("command".to_owned()),
+                    ],
+                    message: msg,
+                });
+                continue;
+            }
+        };
+        if phase == "observe" && command != DeclaredCommand::None {
+            findings.push(PackFinding {
+                at: vec![
+                    Seg::Field("hooks".to_owned()),
+                    Seg::Key(Key::str(&id)),
+                    Seg::Field("command".to_owned()),
+                ],
+                message: "hooks in `observe` phase are read-only and must use `command: \"none\"`"
+                    .to_owned(),
+            });
+            continue;
+        }
+        let canonical_bytes =
+            format!("{hook}|{phase}|{priority}|{when_src:?}|{command:?}").into_bytes();
+        out.insert(
+            id,
+            RawHookSpec {
+                hook: hook.to_owned(),
+                phase: phase.to_owned(),
+                priority,
+                when_src,
+                command,
+                field_names: row.keys().cloned().collect(),
+                canonical_bytes,
+            },
+        );
+    }
+    (out, findings)
+}
+
+pub(crate) fn extract_scripts(node: &Node) -> (BTreeMap<String, RawScriptSpec>, Vec<PackFinding>) {
+    let mut out = BTreeMap::new();
+    let mut findings = Vec::new();
+    let Node::Struct(fields) = node else {
+        return (out, findings);
+    };
+    let Some(Node::Table(table)) = fields.get("scripts") else {
+        return (out, findings);
+    };
+    for (k, v) in &table.rows {
+        let id = k.to_string();
+        let Node::Struct(row) = v else {
+            continue;
+        };
+        let Some(Node::List(items)) = row.get("steps") else {
+            continue;
+        };
+        let mut steps = Vec::with_capacity(items.len());
+        let mut ok = true;
+        for item in items {
+            let Node::Struct(step_row) = item else {
+                continue;
+            };
+            let Some(op) = str_field(step_row, "op") else {
+                continue;
+            };
+            let parsed = match op {
+                "wait_signal" => str_field(step_row, "signal")
+                    .map(|s| DeclaredScriptStep::WaitSignal {
+                        signal: s.to_owned(),
+                    })
+                    .ok_or_else(|| "`wait_signal` requires string field `signal`".to_owned()),
+                "wait_ticks" => i64_field(step_row, "ticks")
+                    .map(|t| DeclaredScriptStep::WaitTicks {
+                        ticks: t.clamp(1, 600) as u32,
+                    })
+                    .ok_or_else(|| "`wait_ticks` requires integer field `ticks`".to_owned()),
+                _ => parse_declared_command(step_row, "op").and_then(|cmd| match cmd {
+                    DeclaredCommand::SetFlag { key, flag } => {
+                        Ok(DeclaredScriptStep::WriteFlag { key, flag })
+                    }
+                    DeclaredCommand::SetVar { key, value } => {
+                        Ok(DeclaredScriptStep::WriteVar { key, value })
+                    }
+                    DeclaredCommand::EmitBanner {
+                        title,
+                        detail,
+                        ticks,
+                    } => Ok(DeclaredScriptStep::EmitBanner {
+                        title,
+                        detail,
+                        ticks,
+                    }),
+                    DeclaredCommand::PlaySfx { sfx } => Ok(DeclaredScriptStep::PlaySfx { sfx }),
+                    DeclaredCommand::AwardBonusPoints { side, points } => {
+                        Ok(DeclaredScriptStep::AwardBonusPoints { side, points })
+                    }
+                    DeclaredCommand::None => Err("script step cannot be `none`".to_owned()),
+                }),
+            };
+            match parsed {
+                Ok(step) => steps.push(step),
+                Err(msg) => {
+                    findings.push(PackFinding {
+                        at: vec![
+                            Seg::Field("scripts".to_owned()),
+                            Seg::Key(Key::str(&id)),
+                            Seg::Field("steps".to_owned()),
+                        ],
+                        message: msg,
+                    });
+                    ok = false;
+                }
+            }
+        }
+        if ok {
+            let canonical_bytes = format!("{steps:?}").into_bytes();
+            out.insert(
+                id,
+                RawScriptSpec {
+                    steps,
+                    field_names: row.keys().cloned().collect(),
+                    canonical_bytes,
+                },
+            );
+        }
+    }
+    (out, findings)
+}

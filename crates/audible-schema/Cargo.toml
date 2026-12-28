@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 kit-diag.workspace = true
+kit-expr.workspace = true
 kit-pack.workspace = true
 kit-settings.workspace = true
 png.workspace = true

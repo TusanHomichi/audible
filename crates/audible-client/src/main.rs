@@ -202,6 +202,7 @@ fn run(cli: Cli) -> Result<(), String> {
             scale_override: cli.scale,
             max_frames: cli.max_frames,
             mute_device: cli.mute_device,
+            ..WindowLaunchConfig::default()
         }),
         None => {
             // Preserve compatibility with legacy top-level diagnostic CLI flags
@@ -238,6 +239,7 @@ fn run(cli: Cli) -> Result<(), String> {
                     scale_override: cli.scale,
                     max_frames: cli.max_frames,
                     mute_device: cli.mute_device,
+                    ..WindowLaunchConfig::default()
                 })
             }
         }
