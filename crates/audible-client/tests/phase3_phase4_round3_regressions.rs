@@ -31,6 +31,7 @@ use audible_schema::mount::BoundedPackSource;
 use audible_schema::{AudibleSettings, AudioSource, MAX_WASM_MODULE_BYTES};
 use bevy::input::InputPlugin;
 use bevy::prelude::*;
+use bevy::shader::ValidateShader;
 use bevy::sprite_render::MeshMaterial2d;
 use kit_bevy_shell::audio::PcmAudioAsset;
 use kit_pack::source::{DirectorySource, PackSource, RelPath, SourceErrorKind};
@@ -475,12 +476,18 @@ fn presentation_shader_overrides_spawn_material2d_overlay_only_when_mod_active()
     );
 
     let shaders = app_b.world().resource::<Assets<Shader>>();
+    let broadcast_shader = shaders
+        .get(&POST_BROADCAST_SHADER_HANDLE)
+        .expect("POST_BROADCAST_SHADER_HANDLE must be populated in Assets<Shader>");
     assert!(
-        shaders.get(&POST_BROADCAST_SHADER_HANDLE).is_some(),
-        "POST_BROADCAST_SHADER_HANDLE must be populated in Assets<Shader>"
+        matches!(broadcast_shader.validate_shader, ValidateShader::Enabled),
+        "pack-provided post.broadcast shader must enforce ValidateShader::Enabled"
     );
+    let field_shader = shaders
+        .get(&FIELD_OVERLAY_SHADER_HANDLE)
+        .expect("FIELD_OVERLAY_SHADER_HANDLE must be populated in Assets<Shader>");
     assert!(
-        shaders.get(&FIELD_OVERLAY_SHADER_HANDLE).is_some(),
-        "FIELD_OVERLAY_SHADER_HANDLE must be populated in Assets<Shader>"
+        matches!(field_shader.validate_shader, ValidateShader::Enabled),
+        "pack-provided field.overlay shader must enforce ValidateShader::Enabled"
     );
 }

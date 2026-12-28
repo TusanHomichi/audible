@@ -20,7 +20,7 @@ use audible_schema::SHADERS_DIR;
 use bevy::asset::uuid_handle;
 use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
-use bevy::shader::ShaderRef;
+use bevy::shader::{ShaderRef, ValidateShader};
 use bevy::sprite_render::{AlphaMode2d, Material2d, MeshMaterial2d};
 use kit_bevy_shell::presentation::{ShaderOverrides, ThemePalette};
 use kit_pack::loader::Content;
@@ -144,13 +144,15 @@ pub(crate) fn setup_presentation_shaders(
             (SHADER_SLOT_FIELD_OVERLAY, FIELD_OVERLAY_SHADER_HANDLE),
         ] {
             if let Some(resolved) = overrides.resolve(slot_id) {
-                let _ = shader_assets.insert(
-                    &static_handle,
-                    Shader::from_wgsl(
-                        resolved.wgsl.to_owned(),
-                        format!("audible://shaders/{slot_id}.wgsl"),
-                    ),
+                let mut shader = Shader::from_wgsl(
+                    resolved.wgsl.to_owned(),
+                    format!("audible://shaders/{slot_id}.wgsl"),
                 );
+                if resolved.owner.is_some() {
+                    // Never skip WebGPU/Naga runtime safety checks for pack-provided mod shaders.
+                    shader.validate_shader = ValidateShader::Enabled;
+                }
+                let _ = shader_assets.insert(&static_handle, shader);
                 active.handles.insert(slot_id.to_owned(), static_handle);
             }
         }
