@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use audible_audio::{
     AUDIO_SAMPLE_RATE, AudioRouter, LiveRp2a03Handle, LiveSendError, OutputFilter, ResolvedMusic,
-    ResolvedSfx, StereoStream, decode_audio_bytes, live_rp2a03_stream, nsf_stream,
-    output_filter_from_setting, silent_nes_stream,
+    ResolvedSfx, StereoStream, live_rp2a03_stream, nsf_stream, output_filter_from_setting,
+    silent_nes_stream,
 };
 use audible_core::AudioEvent;
 use audible_schema::AudioSettings;
@@ -276,26 +276,17 @@ fn sync_audio_bridge(
                             .id();
                         bridge.external_music_entity = Some(ent);
                     }
-                    ResolvedMusic::External { bytes } => {
+                    ResolvedMusic::External { pcm } => {
                         bridge.stop_music();
-                        match decode_audio_bytes(&bytes) {
-                            Ok(pcm) => {
-                                let handle = pcm_assets.add(PcmAudioAsset::looping(Arc::new(pcm)));
-                                let ent = commands
-                                    .spawn((
-                                        ExternalMusicEntity,
-                                        AudioPlayer(handle),
-                                        PlaybackSettings::ONCE
-                                            .with_volume(Volume::Linear(gains.music)),
-                                    ))
-                                    .id();
-                                bridge.external_music_entity = Some(ent);
-                            }
-                            Err(err) => {
-                                warn!("failed to decode external music override: {err}");
-                                bridge.play_music(track);
-                            }
-                        }
+                        let handle = pcm_assets.add(PcmAudioAsset::looping(pcm));
+                        let ent = commands
+                            .spawn((
+                                ExternalMusicEntity,
+                                AudioPlayer(handle),
+                                PlaybackSettings::ONCE.with_volume(Volume::Linear(gains.music)),
+                            ))
+                            .id();
+                        bridge.external_music_entity = Some(ent);
                     }
                 }
             }
@@ -310,20 +301,14 @@ fn sync_audio_bridge(
                     ResolvedSfx::BuiltinRp2a03(c) => {
                         bridge.play_sfx(c);
                     }
-                    ResolvedSfx::External { bytes } => match decode_audio_bytes(&bytes) {
-                        Ok(pcm) => {
-                            let handle = pcm_assets.add(PcmAudioAsset::one_shot(Arc::new(pcm)));
-                            commands.spawn((
-                                ExternalSfxEntity,
-                                AudioPlayer(handle),
-                                PlaybackSettings::DESPAWN.with_volume(Volume::Linear(gains.sfx)),
-                            ));
-                        }
-                        Err(err) => {
-                            warn!("failed to decode external SFX override: {err}");
-                            bridge.play_sfx(cue);
-                        }
-                    },
+                    ResolvedSfx::External { pcm } => {
+                        let handle = pcm_assets.add(PcmAudioAsset::one_shot(pcm));
+                        commands.spawn((
+                            ExternalSfxEntity,
+                            AudioPlayer(handle),
+                            PlaybackSettings::DESPAWN.with_volume(Volume::Linear(gains.sfx)),
+                        ));
+                    }
                 }
             }
         }

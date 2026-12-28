@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use audible_core::{
     AudioEvent, FrameBuffer, GameSession, LeagueData, NES_HEIGHT, NES_WIDTH, StartupCondition,
 };
-use audible_schema::{AspectMode, AudibleSettings, ScalingFilter};
+use audible_schema::{AspectMode, AudibleExt, AudibleSettings, PRESENTATION, ScalingFilter};
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{ClearColorConfig, Viewport};
 use bevy::prelude::*;
@@ -19,13 +19,15 @@ use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 use kit_bevy_host::{DEFAULT_FIXED_HZ, PixelDisplaySpec, Rgb24Surface, spawn_pixel_display};
 use kit_bevy_shell::window::{WindowSpec, quit_shortcut_pressed};
 use kit_bevy_shell::{PixelFont, PixelFontMeta};
-use kit_pack::loader::Content;
-use kit_settings::{MigrationContext, Settings, Store};
+use kit_pack::catalog::PackCatalog;
+use kit_pack::loader::{Content, StackFingerprint};
+use kit_pack::saves::{SavePlan, save_plan};
+use kit_settings::{MigrationScan, Settings, Store};
 use kit_viewport::{Scaling, Size, fit_rect, window_pixels};
 
 use crate::KeyBindings;
 use crate::audio;
-use crate::league_load::{discover_default_pack, load_pack_stack};
+use crate::league_load::{LoadedLeague, discover_default_catalog, load_catalog_plan};
 
 /// Pixel font metadata for Audible's desktop shell overlays.
 const PIXEL_FONT_META: PixelFontMeta<'static> = PixelFontMeta {
@@ -123,6 +125,8 @@ pub struct GameHostState {
     framebuffer: FrameBuffer,
     bindings: KeyBindings,
     content: Option<Content>,
+    save_plan: Option<SavePlan>,
+    stack_fingerprint: Option<StackFingerprint>,
     settings_store: Store<AudibleSettings>,
     frame_dirty: bool,
     show_help: bool,
@@ -145,6 +149,49 @@ impl GameHostState {
         settings_store: Store<AudibleSettings>,
         max_frames: Option<NonZeroU64>,
     ) -> Self {
+        let computed_save_plan = content.as_ref().map(|c| save_plan(c, &PRESENTATION));
+        let computed_fingerprint = content.as_ref().and_then(|c| c.stack_fingerprint().ok());
+        Self::with_pack_metadata(
+            league,
+            content,
+            computed_save_plan,
+            computed_fingerprint,
+            condition,
+            settings_store,
+            max_frames,
+        )
+    }
+
+    /// Creates a live host state directly from a [`LoadedLeague`], retaining
+    /// its precomputed save isolation [`SavePlan`] and deterministic
+    /// [`StackFingerprint`].
+    #[must_use]
+    pub fn from_loaded(
+        loaded: LoadedLeague,
+        condition: StartupCondition,
+        settings_store: Store<AudibleSettings>,
+        max_frames: Option<NonZeroU64>,
+    ) -> Self {
+        Self::with_pack_metadata(
+            loaded.league,
+            Some(loaded.content),
+            Some(loaded.save_plan),
+            Some(loaded.stack_fingerprint),
+            condition,
+            settings_store,
+            max_frames,
+        )
+    }
+
+    fn with_pack_metadata(
+        league: LeagueData,
+        content: Option<Content>,
+        save_plan: Option<SavePlan>,
+        stack_fingerprint: Option<StackFingerprint>,
+        condition: StartupCondition,
+        settings_store: Store<AudibleSettings>,
+        max_frames: Option<NonZeroU64>,
+    ) -> Self {
         let session = GameSession::new(league, condition);
         let mut framebuffer = FrameBuffer::new();
         session.render(&mut framebuffer);
@@ -155,6 +202,8 @@ impl GameHostState {
             framebuffer,
             bindings: KeyBindings::default(),
             content,
+            save_plan,
+            stack_fingerprint,
             settings_store,
             frame_dirty: true,
             show_help: false,
@@ -177,6 +226,18 @@ impl GameHostState {
     #[must_use]
     pub fn content(&self) -> Option<&Content> {
         self.content.as_ref()
+    }
+
+    /// Returns the active save isolation [`SavePlan`] if loaded from packs.
+    #[must_use]
+    pub fn save_plan(&self) -> Option<&SavePlan> {
+        self.save_plan.as_ref()
+    }
+
+    /// Returns the deterministic [`StackFingerprint`] if loaded from packs.
+    #[must_use]
+    pub fn stack_fingerprint(&self) -> Option<&StackFingerprint> {
+        self.stack_fingerprint.as_ref()
     }
 
     /// Returns the active persisted [`Settings<AudibleSettings>`].
@@ -230,26 +291,32 @@ struct OverlayText;
 /// Returns an error string if the requested content pack fails to mount or if
 /// display texture allocation fails.
 pub fn run_windowed(config: WindowLaunchConfig) -> Result<(), String> {
-    let pack_paths = if config.packs.is_empty() {
-        discover_default_pack().map(|p| vec![p]).unwrap_or_default()
+    let (loaded, settings_store) = if config.packs.is_empty() {
+        let mut catalog = discover_default_catalog();
+        let scan = MigrationScan::from_catalog(&catalog);
+        let settings_store = Store::<AudibleSettings>::open(&config.settings_path, &scan);
+        let loaded = if catalog.found().is_empty() {
+            None
+        } else {
+            let mods = &settings_store.settings().mods;
+            let plan = catalog.plan(&[], mods.root.as_ref(), &mods.entries);
+            Some(load_catalog_plan(&mut catalog, &plan)?)
+        };
+        (loaded, settings_store)
     } else {
-        config.packs.clone()
+        let mut catalog = PackCatalog::<AudibleExt>::open_dirs(&config.packs)
+            .map_err(|(path, err)| format!("{}: {err}", path.display()))?;
+        let scan = MigrationScan::from_catalog(&catalog);
+        let settings_store = Store::<AudibleSettings>::open(&config.settings_path, &scan);
+        let plan = catalog.plan_in_order(&[]);
+        let loaded = load_catalog_plan(&mut catalog, &plan)?;
+        (Some(loaded), settings_store)
     };
 
-    let (league, content, title_suffix) = if pack_paths.is_empty() {
-        (
-            LeagueData::minimal_default(),
-            None,
-            "Minimal League".to_owned(),
-        )
-    } else {
-        let loaded = load_pack_stack(&pack_paths)?;
-        let label = loaded.league.pack_name.clone();
-        (loaded.league, Some(loaded.content), label)
-    };
-
-    let settings_store =
-        Store::<AudibleSettings>::open(&config.settings_path, &MigrationContext::default());
+    let title_suffix = loaded.as_ref().map_or_else(
+        || "Minimal League".to_owned(),
+        |l| l.league.pack_name.clone(),
+    );
     let gfx = settings_store.settings().game.graphics.clone();
     let scale = config.scale_override.unwrap_or(gfx.window_scale);
     let (win_w, win_h) = nes_window_pixel_size(scale);
@@ -270,13 +337,18 @@ pub fn run_windowed(config: WindowLaunchConfig) -> Result<(), String> {
     }
     app.add_plugins(plugins);
 
-    let host_state = GameHostState::new(
-        league,
-        content,
-        config.condition,
-        settings_store,
-        config.max_frames,
-    );
+    let host_state = match loaded {
+        Some(loaded) => {
+            GameHostState::from_loaded(loaded, config.condition, settings_store, config.max_frames)
+        }
+        None => GameHostState::new(
+            LeagueData::minimal_default(),
+            None,
+            config.condition,
+            settings_store,
+            config.max_frames,
+        ),
+    };
     install_game_client(&mut app, host_state);
     app.run();
     Ok(())

@@ -7,10 +7,12 @@ use crate::finding::Finding;
 use crate::model::{self, League};
 use crate::{rules, spec};
 use kit_diag::{JsonPointer, SourceMap};
+use kit_pack::catalog::PackCatalog;
 use kit_pack::compose::DocWire;
 use kit_pack::discovery::{OpenPack, open_pack};
 use kit_pack::loader::{Content, LoadOptions};
 use kit_pack::report::{KitPackError, Report};
+use kit_pack::resolver::ResolvedPlan;
 use kit_pack::source::{DirectorySource, RelPath};
 use std::path::Path;
 use std::sync::Arc;
@@ -113,6 +115,22 @@ fn decode_league(content: &Content) -> Result<League, Vec<Finding>> {
     })
 }
 
+fn with_league_rules(options: &LoadOptions) -> LoadOptions {
+    let mut options = options.clone();
+    options.rules.push(Arc::new(rules::LeagueRules));
+    options
+}
+
+fn finish_mount(content: Content) -> Result<Mounted, MountError> {
+    let league = decode_league(&content).map_err(MountError::League)?;
+    let chr = read_chr(&content, Vec::new()).map_err(MountError::League)?;
+    Ok(Mounted {
+        content,
+        league,
+        chr,
+    })
+}
+
 /// Loads `packs` (the root first, then overlays in load order) and reads
 /// the league.
 ///
@@ -124,17 +142,49 @@ pub fn load(
     options: &LoadOptions,
     sources: &mut SourceMap,
 ) -> Result<Mounted, MountError> {
-    let mut options = options.clone();
-    options.rules.push(Arc::new(rules::LeagueRules));
+    let options = with_league_rules(options);
     let content =
         kit_pack::load(&spec::content_spec(), packs, &options, sources).map_err(MountError::Kit)?;
-    let league = decode_league(&content).map_err(MountError::League)?;
-    let chr = read_chr(&content, Vec::new()).map_err(MountError::League)?;
-    Ok(Mounted {
-        content,
-        league,
-        chr,
-    })
+    finish_mount(content)
+}
+
+/// Loads a [`ResolvedPlan`] from `catalog` using the catalog's own
+/// [`SourceMap`], running Audible's league rules and decoding the league and
+/// CHR banks.
+///
+/// # Errors
+///
+/// Every error reported at mount (including non-ready or mismatched plans),
+/// or errors decoding the league and CHR banks.
+pub fn load_plan(
+    catalog: &mut PackCatalog<AudibleExt>,
+    plan: &ResolvedPlan,
+    options: &LoadOptions,
+) -> Result<Mounted, MountError> {
+    let options = with_league_rules(options);
+    let content = catalog
+        .load_plan(&spec::content_spec(), plan, &options)
+        .map_err(MountError::Kit)?;
+    finish_mount(content)
+}
+
+/// Runs the offline validator on a [`ResolvedPlan`] from `catalog` using the
+/// catalog's own [`SourceMap`], retaining the mounted league and decoded CHR
+/// banks.
+///
+/// # Errors
+///
+/// As [`load_plan`].
+pub fn check_plan(
+    catalog: &mut PackCatalog<AudibleExt>,
+    plan: &ResolvedPlan,
+    options: &LoadOptions,
+) -> Result<Mounted, MountError> {
+    let options = with_league_rules(options);
+    let content = catalog
+        .check_plan(&spec::content_spec(), plan, &options)
+        .map_err(MountError::Kit)?;
+    finish_mount(content)
 }
 
 /// The offline validator checks every document, including the league's rules.

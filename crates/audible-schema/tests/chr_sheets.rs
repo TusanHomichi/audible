@@ -196,3 +196,27 @@ fn valid_art_overlays_mount_through_load_and_check_and_keep_saves_vanilla() {
         ["art"]
     );
 }
+
+#[test]
+fn catalog_load_plan_and_check_plan_mount_and_validate() {
+    use audible_schema::AudibleExt;
+    use kit_pack::catalog::PackCatalog;
+    use kit_pack::resolver::PlanStatus;
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let base = tmp.path().join("base");
+    base_root(&base, &[]);
+    let art = tmp.path().join("art");
+    art_overlay(&art, "art", new_art());
+
+    let mut catalog =
+        PackCatalog::<AudibleExt>::open_dirs([base.as_path(), art.as_path()]).expect("open_dirs");
+    let plan = catalog.plan_in_order(&[]);
+    assert_eq!(plan.status, PlanStatus::Ready);
+
+    let loaded = mount::load_plan(&mut catalog, &plan, &LoadOptions::default()).expect("load_plan");
+    let checked =
+        mount::check_plan(&mut catalog, &plan, &LoadOptions::default()).expect("check_plan");
+    assert_eq!(loaded.league, checked.league);
+    assert_eq!(loaded.chr, checked.chr);
+}

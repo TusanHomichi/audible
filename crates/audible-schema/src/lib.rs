@@ -24,7 +24,7 @@ pub mod spec;
 
 pub use ext::{
     AspectMode, AudibleExt, AudibleSettings, AudioSettings, AudioSource, GraphicsSettings,
-    NesAudioFilter, ScalingFilter,
+    NesAudioFilter, PRESENTATION, ScalingFilter,
 };
 pub use finding::Finding;
 pub use model::League;
