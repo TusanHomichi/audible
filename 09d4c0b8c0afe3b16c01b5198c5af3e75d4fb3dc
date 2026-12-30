@@ -1,0 +1,85 @@
+{
+  "conary": "note v1",
+  "change": "5y24pq3kdhs53zkk6pvvjjk9d1",
+  "repo": {
+    "owner": "TusanHomichi",
+    "name": "audible"
+  },
+  "pr": 36,
+  "url": "https://github.com/TusanHomichi/audible/pull/36",
+  "summary": "docs: describe locked Cargo builds and offline tests",
+  "task": null,
+  "author": {
+    "kind": "agent",
+    "login": "TusanHomichi",
+    "id": 41281403,
+    "session": null
+  },
+  "landing": {
+    "revision": "2884c4896fd31743c78633d80f86e537405b69ad52e6b3b6c4c48763ac61ae0b",
+    "before": "8834a425a39abc7e5fbae9aec500939e510909e4",
+    "after": "09d4c0b8c0afe3b16c01b5198c5af3e75d4fb3dc",
+    "by": {
+      "kind": "merge",
+      "login": "TusanHomichi",
+      "id": 41281403
+    },
+    "at": 1798670151000
+  },
+  "evidence": [
+    {
+      "kind": "ci",
+      "check": "links",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/52851573171/job/163610249396"
+    },
+    {
+      "kind": "ci",
+      "check": "changes",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/52851573171/job/163610248923"
+    },
+    {
+      "kind": "ci",
+      "check": "house",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/52851572465/job/163610246429"
+    },
+    {
+      "kind": "ci",
+      "check": "house/title (#36)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/52851572465"
+    },
+    {
+      "kind": "ci",
+      "check": "house/file-size (#36)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/52851572465"
+    },
+    {
+      "kind": "ci",
+      "check": "house/branch (#36)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/52851572465"
+    },
+    {
+      "kind": "ci",
+      "check": "house/mention (#36)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/52851572465"
+    },
+    {
+      "kind": "ci",
+      "check": "attest / attest",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/52851573171/job/163618516011"
+    },
+    {
+      "kind": "ci",
+      "check": "rust",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/52851573171/job/163610249229"
+    }
+  ]
+}
