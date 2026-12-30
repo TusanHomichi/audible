@@ -21,7 +21,7 @@
 
 ## 2. Milestones
 
-- **M0 — Repository & Clean-Room Scaffold** *(done)*: workspace layout, Nix flake + CI workflows, documentation, and placeholder `audible-schema` crate.
+- **M0 — Repository & Clean-Room Scaffold** *(done)*: Cargo workspace, CI workflows, documentation, and placeholder `audible-schema` crate.
 - **M1 — `audible-schema` & `audible-importer`** *(current; [packs](#3-packs-m1))*: US NES ROM verification, MMC3/PRG/CHR decoding, full base-pack extraction (`packs/base/` locally, `packs/sandbox/` original MIT content in repo), and `reborn-kit` table specs + schema generation.
 - **M2 — `audible-core` Simulation & NES Oracle Parity** *(in progress; [core simulation](#4-core-simulation-m2))*: Bevy-free 60Hz startup timing (oracle-verified against an out-of-tree dev-only `jgenesis` NES emulator), `256×240` NES 2C02 software PPU renderer, Preseason/Season/Pro Bowl/Team Data flows, and 11-on-11 on-field football simulation.
 - **M3 — Bevy client & RP2A03 audio** *(in progress)*. [`audible-audio`](../crates/audible-audio/src/lib.rs) wires the clean-room `rp2a03` Ricoh RP2A03/RP2A07 APU + `.nsf`/`.nsfe` player onto `kit-audio`, defaulting to authentic NTSC `NesAnalog` hardware synthesis for unmodded play. [`audible-client`](../crates/audible-client/src/lib.rs) launches the playable `256×240` 1:1 integer-scaled Bevy 0.20.1 window (`kit-viewport`, `kit-bevy-shell`, `kit-settings`, live RP2A03 audio bridge), runs the headless `smoke` verifier, and preserves the [startup diagnostic](../README.md#check-input-and-display-timing) (`audible-verify::Observation` readback via `kit-bevy-host`).
@@ -107,10 +107,11 @@ modeled yet.
 ### Dependencies
 
 The kit crates come from `reborn-kit` by git `rev` in `Cargo.toml`.
-Renovate groups updates by Git source (`renovate.json`). Crane vendors the
-pinned commit with `builtins.fetchGit`, so `nix flake check` needs no hash
-and builds offline once evaluated; `deny.toml` allows that one git source
-beside crates.io and permissive licences only.
+[Renovate](../renovate.json) groups their updates by Git source. Run
+`cargo fetch --locked` while online to populate Cargo’s cache. Then
+`cargo test --workspace --frozen` uses that cache and the checked-in
+lockfile. [The dependency policy](../deny.toml) lists the permitted sources
+and licenses.
 
 ---
 
