@@ -1,0 +1,73 @@
+{
+  "conary": "note v1",
+  "change": "1nda143bteckskmcr9krerzsre",
+  "repo": {
+    "owner": "TusanHomichi",
+    "name": "audible"
+  },
+  "pr": 37,
+  "url": "https://github.com/TusanHomichi/audible/pull/37",
+  "summary": "ci: remove Conary attestation job",
+  "task": null,
+  "author": {
+    "kind": "person",
+    "login": "TusanHomichi",
+    "id": 41281403,
+    "session": null
+  },
+  "landing": {
+    "revision": "1d584ca7273a52d915a8d2f49c24dc2273f4bec6b0018a3d4e00446daf3394d9",
+    "before": "09d4c0b8c0afe3b16c01b5198c5af3e75d4fb3dc",
+    "after": "5feed65845f9aa1ec873153825c2b12f513dbe8e",
+    "by": {
+      "kind": "merge",
+      "login": "TusanHomichi",
+      "id": 41281403
+    },
+    "at": 1798767387000
+  },
+  "evidence": [
+    {
+      "kind": "ci",
+      "check": "rust",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/53069199829/job/164332474243"
+    },
+    {
+      "kind": "ci",
+      "check": "links",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/53069199829/job/164332473740"
+    },
+    {
+      "kind": "ci",
+      "check": "house",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/53069199801/job/164332473517"
+    },
+    {
+      "kind": "ci",
+      "check": "house/title (#37)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/53069199801"
+    },
+    {
+      "kind": "ci",
+      "check": "house/file-size (#37)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/53069199801"
+    },
+    {
+      "kind": "ci",
+      "check": "house/branch (#37)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/53069199801"
+    },
+    {
+      "kind": "ci",
+      "check": "house/mention (#37)",
+      "result": "pass",
+      "source": "https://github.com/TusanHomichi/audible/actions/runs/53069199801"
+    }
+  ]
+}
